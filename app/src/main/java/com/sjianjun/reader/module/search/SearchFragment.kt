@@ -259,7 +259,9 @@ class SearchFragment : BaseAsyncFragment() {
         }
 
         override fun getItemId(position: Int): Long {
-            return data[position].first().id
+            // 分组键是书名，id 只用书名：新结果进来时组内第一个书源会变，
+            // id 若跟着变，滚动中刷新列表会让 RecyclerView 状态不一致而闪退
+            return data[position].first().bookTitle.id
         }
 
     }

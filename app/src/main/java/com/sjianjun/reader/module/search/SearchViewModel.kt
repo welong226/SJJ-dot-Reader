@@ -23,6 +23,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.asFlow
+import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flatMapMerge
 import kotlinx.coroutines.flow.flow
@@ -233,7 +234,7 @@ class SearchViewModel : ViewModel() {
             val group = mutableMapOf<String, MutableList<SearchResult>>()
             // 去重集合：通用搜索源和书源自身可能返回同一本书
             val seen = HashSet<String>()
-            allJavaScript.asFlow().flatMapMerge {
+            allJavaScript.asFlow().flatMapMerge(concurrency = 6) {
                 //读取每一个发射项目，搜索。创建异步流，并发收集数据
                 flow {
                     try {
@@ -241,7 +242,9 @@ class SearchViewModel : ViewModel() {
                         //同一书源只保留最后一次搜索（py 内部按书源生成标识，不区分关键词）
                         val search = it.search(query)
                         if (search != null) {
-                            emit(search)
+                            // 单个书源最多取前 30 条，避免 88 个书源各回 100 条
+                            // 把结果列表和内存撑爆，滚动时卡死闪退
+                            emit(search.take(30))
                             Log.i("search ${it.id} resultNum:${search.size}")
                         }
                     } catch (e: Exception) {
@@ -276,7 +279,7 @@ class SearchViewModel : ViewModel() {
                     }
                     b.size.compareTo(a.size)
                 }
-            }.flowIo()
+            }.conflate().flowIo()
         }
     }
 
