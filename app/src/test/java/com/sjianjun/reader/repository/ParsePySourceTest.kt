@@ -138,6 +138,51 @@ class ParsePySourceTest {
     }
 
     @Test
+    fun `网页HTML不是书源拒绝导入`() {
+        // GitHub blob 链接下到的是整页 HTML，里面含 def getDetails 字样也不能存
+        val html = "<!DOCTYPE html>\n<html><body>def getDetails(url, last): pass</body></html>"
+        val dest = mutableListOf<BookSource>()
+        val ok = parsePySource(
+            SourceUrl("https://github.com/welong226/SJJ-dot-Reader/blob/master/book-sources/x.py", "订阅"),
+            html, dest
+        )
+        assertFalse(ok)
+        assertTrue(dest.isEmpty())
+        assertTrue(isHtmlBody("  <html lang=\"en\">"))
+        assertFalse(isHtmlBody(script))
+    }
+
+    @Test
+    fun `脚本异常巨大拒绝导入`() {
+        val huge = script + "\n# " + "x".repeat(MAX_SOURCE_SCRIPT_CHARS)
+        val dest = mutableListOf<BookSource>()
+        val ok = parsePySource(SourceUrl("https://example.com/x.py", "订阅"), huge, dest)
+        assertFalse(ok)
+        assertTrue(dest.isEmpty())
+    }
+
+    @Test
+    fun `GitHub blob链接改写成raw链接`() {
+        assertEquals(
+            "https://raw.githubusercontent.com/welong226/SJJ-dot-Reader/master/book-sources/x.py",
+            normalizeSourceUrl("https://github.com/welong226/SJJ-dot-Reader/blob/master/book-sources/x.py")
+        )
+        assertEquals(
+            "https://raw.githubusercontent.com/a/b/main/x.py",
+            normalizeSourceUrl("https://github.com/a/b/raw/main/x.py")
+        )
+        // 非 GitHub 文件页链接原样返回
+        assertEquals(
+            "https://example.com/sources.json",
+            normalizeSourceUrl("https://example.com/sources.json")
+        )
+        assertEquals(
+            "https://github.com/welong226/SJJ-dot-Reader",
+            normalizeSourceUrl("https://github.com/welong226/SJJ-dot-Reader")
+        )
+    }
+
+    @Test
     fun `原有pySource JSON批量导入不变`() {
         val json = """
             {

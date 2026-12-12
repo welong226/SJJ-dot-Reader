@@ -21,6 +21,19 @@ import java.util.zip.ZipInputStream
 
 object BookSourceUseCase {
     private val bookSourceDao get() = DbFactory.db.bookSourceDao()
+
+    /**
+     * 清除脚本异常巨大的书源行（误导入网页 HTML 等）。这类行单行超过
+     * CursorWindow 上限，会让书源列表、搜索、导入的全表查询全部抛
+     * Row too big。导入和列表读取前先清，坏数据自愈，不用清 App 数据。
+     */
+    fun cleanupOversizedBookSources() {
+        val removed = bookSourceDao.deleteOversizedBookSource(MAX_SOURCE_SCRIPT_CHARS)
+        if (removed > 0) {
+            Log.i("已清除${removed}个脚本异常巨大的书源")
+        }
+    }
+
     suspend fun autoImport() = withIo {
         val list = SourceUrlUseCase.getAutoUpdate()
         import(list)
@@ -28,11 +41,12 @@ object BookSourceUseCase {
 
     @Suppress("BlockingMethodInNonBlockingContext")
     suspend fun import(urls: List<SourceUrl>): Int = withIo {
+        cleanupOversizedBookSources()
 
         val sources = urls.map { sourceUrl ->
             async {
                 try {
-                    val url = sourceUrl.url.trim()
+                    val url = normalizeSourceUrl(sourceUrl.url.trim())
                     val dest = mutableListOf<BookSource>()
                     if (url.startsWith("http")) {
                         val resp = http.get(url)
@@ -100,13 +114,51 @@ object BookSourceUseCase {
 
 }
 
+/**
+ * 单个书源脚本的字符上限。正常书源约 5 万字符；超过这个上限多半是把
+ * 网页 HTML 当脚本导入了。单行过大还会超过 CursorWindow 上限，
+ * 让所有全表查询抛 Row too big，所以导入端直接拒绝、存量端自动清除。
+ */
+internal const val MAX_SOURCE_SCRIPT_CHARS = 256 * 1024
+
+/**
+ * GitHub 文件网页链接（github.com/owner/repo/blob/branch/path）下载到的是
+ * 整页 HTML，不是文件本身。自动改写成 raw 链接再下载。
+ * 其他链接原样返回。
+ */
+internal fun normalizeSourceUrl(url: String): String {
+    val prefix = "https://github.com/"
+    if (!url.startsWith(prefix)) return url
+    val rest = url.removePrefix(prefix)
+    val parts = rest.split("/", limit = 5)
+    // owner / repo / blob|raw / branch / path
+    if (parts.size < 5 || (parts[2] != "blob" && parts[2] != "raw")) return url
+    return "https://raw.githubusercontent.com/${parts[0]}/${parts[1]}/${parts[3]}/${parts[4]}"
+}
+
+/** 下载到的内容是不是网页 HTML（而不是脚本或 JSON）。 */
+internal fun isHtmlBody(body: String): Boolean {
+    val head = body.trimStart().take(64).lowercase()
+    return head.startsWith("<!doctype") || head.startsWith("<html")
+}
+
 fun parsePySource(sourceUrl: SourceUrl, body: String, dest: MutableList<BookSource>): Boolean {
+    // 0. 网页 HTML 不是书源：GitHub blob 链接、登录墙、Cloudflare 拦截页都会
+    //    下到整页 HTML，里面恰好含 def getDetails 字样时会被误存成巨大脚本行。
+    if (isHtmlBody(body)) {
+        Log.i("导入内容是网页HTML，不是书源脚本：${sourceUrl.url}")
+        return false
+    }
     // 1. JSON 批量书源（含 pySource）。解析成功就按原来的方式入库。
     if (body.contains("pySource")) {
         val parsed = mutableListOf<BookSource>()
         try {
             val source = gson.fromJson<Source>(body)
             source?.pySource?.forEach { pySource ->
+                if ((pySource.js?.length ?: 0) > MAX_SOURCE_SCRIPT_CHARS) {
+                    Log.i("跳过脚本异常巨大的书源：${pySource.source}")
+                    return@forEach
+                }
                 parsed.add(
                     BookSource().apply {
                         name = pySource.source!!
@@ -130,6 +182,10 @@ fun parsePySource(sourceUrl: SourceUrl, body: String, dest: MutableList<BookSour
     }
 
     // 2. 单个 Python 脚本（本地 .py 或脚本 URL），和粘贴脚本新建书源一样写入 js。
+    if (body.length > MAX_SOURCE_SCRIPT_CHARS) {
+        Log.i("脚本异常巨大（${body.length}字符），拒绝导入：${sourceUrl.url}")
+        return false
+    }
     if (!body.contains("def getDetails") && !body.contains("def getChapterContent")) {
         Log.i("不是修仙py书源")
         return false

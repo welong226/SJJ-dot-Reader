@@ -88,6 +88,7 @@ class BookSourceManagerViewModel : ViewModel() {
     }
 
     suspend fun getAllBookSource(): List<BookSource> = withIo {
+        BookSourceUseCase.cleanupOversizedBookSources()
         return@withIo bookSourceDao.getAllBookSource().sort()
     }
 

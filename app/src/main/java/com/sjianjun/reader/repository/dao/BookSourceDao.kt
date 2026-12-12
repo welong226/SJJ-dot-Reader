@@ -30,4 +30,13 @@ interface BookSourceDao {
 
     @Delete
     fun deleteBookSource(source: List<BookSource>)
+
+    /**
+     * 删除脚本异常巨大的书源（例如误把 GitHub 网页 HTML 当脚本导入，单行超过
+     * CursorWindow 上限后，任何全表查询都会抛 Row too big，列表和导入全部卡死）。
+     * 用 length() 在 SQL 端过滤，不把大字段读进 CursorWindow。
+     * 返回删除行数。
+     */
+    @Query("DELETE FROM BookSource WHERE length(js) > :maxChars")
+    fun deleteOversizedBookSource(maxChars: Int): Int
 }

@@ -11,6 +11,7 @@ import com.sjianjun.reader.bean.ReadingRecord
 import com.sjianjun.reader.bean.SearchHistory
 import com.sjianjun.reader.bean.SearchResult
 import com.sjianjun.reader.http.http
+import com.sjianjun.reader.repository.BookSourceUseCase
 import com.sjianjun.reader.repository.BookUseCase
 import com.sjianjun.reader.repository.DbFactory
 import com.sjianjun.reader.utils.gson
@@ -40,6 +41,7 @@ class SearchViewModel : ViewModel() {
     private val readingRecordDao get() = DbFactory.db.readingRecordDao()
 
     fun getAllEnableBookSource(): List<BookSource> {
+        BookSourceUseCase.cleanupOversizedBookSources()
         return bookSourceDao.getAllBookSource().filter { it.enable }
     }
 
