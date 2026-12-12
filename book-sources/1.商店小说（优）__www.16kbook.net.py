@@ -1372,8 +1372,8 @@ def run_content(source, url):
 _SOURCE = json.loads(r"""{
   "name": "商店小说（优）",
   "group": "小说 书源",
-  "bookSourceUrl": "http://www.16kbook.net",
-  "site": "http://www.16kbook.net",
+  "bookSourceUrl": "http://www.16kbook.net/",
+  "site": "http://www.16kbook.net/",
   "headers": {
     "User-Agent": "Mozilla/5.0 (Linux; Android 9) Mobile Safari/537.36"
   },
