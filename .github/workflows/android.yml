@@ -95,7 +95,12 @@ jobs:
           echo "APK_FILE=$apk_file" >> $GITHUB_ENV
           echo "VERSION_CODE=$version_code" >> $GITHUB_ENV
           echo "VERSION_NAME=$version_name" >> $GITHUB_ENV
-          echo "TAG_NAME=$version_name" >> $GITHUB_ENV
+          # Debug 版也發 Release（公開下載、免登入），tag 加 -debug 避免跟正式版撞名
+          if [ "${{ inputs.build_type }}" = "Debug" ]; then
+            echo "TAG_NAME=${version_name}-debug" >> $GITHUB_ENV
+          else
+            echo "TAG_NAME=$version_name" >> $GITHUB_ENV
+          fi
 
           echo "VERSION_CODE=$version_code"
           echo "VERSION_NAME=$version_name"
@@ -115,14 +120,14 @@ jobs:
           path: app/build/outputs/apk/debug/*.apk
 
       # 用 action-gh-release 替代已归档的 actions/create-release@v1 + actions/upload-release-asset@v1
+      # Debug 版也建 Release：Actions artifact 要登入 GitHub 才能下載，Release 附件公開免登入
       - name: Create Release
-        if: inputs.build_type == 'Release'
         uses: softprops/action-gh-release@v2
         with:
-          token: ${{ secrets.GITHUBTOKEN }}
+          token: ${{ secrets.GITHUB_TOKEN }}
           tag_name: ${{ env.TAG_NAME }}
           name: Release ${{ env.TAG_NAME }}
           body_path: changelog.txt
           draft: false
-          prerelease: false
+          prerelease: ${{ inputs.build_type == 'Debug' }}
           files: ${{ env.APK_FILE }}
