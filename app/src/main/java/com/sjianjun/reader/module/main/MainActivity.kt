@@ -32,6 +32,7 @@ import com.sjianjun.coroutine.launchIo
 import com.sjianjun.reader.App
 import com.sjianjun.reader.BaseActivity
 import com.sjianjun.reader.BuildConfig
+import com.sjianjun.reader.CrashLog
 import com.sjianjun.reader.R
 import com.sjianjun.reader.URL
 import com.sjianjun.reader.databinding.ActivityMainBinding
@@ -85,6 +86,28 @@ class MainActivity : BaseActivity() {
 
     }
 
+    /** 上次闪退的堆栈记录：弹窗展示并可复制，方便回報排查。 */
+    private fun showLastCrashIfAny() {
+        val crash = CrashLog.consume(this) ?: return
+        val textView = android.widget.TextView(this).apply {
+            text = crash
+            setTextIsSelectable(true)
+            setPadding(48, 32, 48, 32)
+            textSize = 12f
+        }
+        androidx.appcompat.app.AlertDialog.Builder(this)
+            .setTitle("上次閃退紀錄")
+            .setView(android.widget.ScrollView(this).apply { addView(textView) })
+            .setPositiveButton("複製") { _, _ ->
+                val cm = getSystemService(android.content.Context.CLIPBOARD_SERVICE)
+                    as android.content.ClipboardManager
+                cm.setPrimaryClip(android.content.ClipData.newPlainText("crash", crash))
+                toast("已複製閃退紀錄")
+            }
+            .setNegativeButton("關閉", null)
+            .show()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         Log.i("▶Launch MainActivity.onCreate 开始 first=$first isTaskRoot=$isTaskRoot flags=${Integer.toHexString(intent.flags)} taskId=$taskId savedInstanceState=${savedInstanceState != null}")
         ActivityManger.finishSameType(this)
@@ -92,6 +115,7 @@ class MainActivity : BaseActivity() {
         enableEdgeToEdge(statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT))
         super.onCreate(savedInstanceState)
         initBackPressed()
+        showLastCrashIfAny()
         globalConfig.privacyPolicyAccepted.observe(this) {
             if (it) {
                 globalConfig.privacyPolicyAccepted.removeObservers(this)

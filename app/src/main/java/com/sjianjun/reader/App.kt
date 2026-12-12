@@ -27,6 +27,7 @@ class App : Application() {
     override fun onCreate() {
         super.onCreate()
         app = this
+        CrashLog.install(this)
         MMKV.initialize(this)
         Log.i("▶Launch App.onCreate 进程启动 consecutiveCrashes ${appEssentials.consecutiveCrashes} -> ${appEssentials.consecutiveCrashes + 1}")
         appEssentials.consecutiveCrashes += 1
