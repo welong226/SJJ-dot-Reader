@@ -167,8 +167,8 @@ class SearchViewModel : ViewModel() {
     /**
      * 把搜索结果加入分组（同一本书去重）。
      *
-     * 同一书源内按书名+作者判定：站方常把同一本书挂在多个书号下（URL 路径不同），
-     * 按路径判定会把同一本当成多本（搜出「共2个」）；作者为空时退回按 URL 路径判定。
+     * 同一书源内只按书名判定：站方常把同一本书挂在多个书号下（URL 路径不同、
+     * 作者栏解析还可能不一致），按路径或作者判定都会把同一本当成多本（搜出「共2个」）。
      * 不同书源的同名同作者书籍保留，换源时要用。
      */
     internal fun addSearchResult(
@@ -176,22 +176,21 @@ class SearchViewModel : ViewModel() {
         seen: MutableSet<String>,
         result: SearchResult,
     ) {
-        // 同书名同作者 + 同一书源 = 同一本（与分组键 title 一致，另加作者与书源区分）
+        // 同书名 + 同一书源 = 同一本（与分组键 title 一致，另加书源区分）
         val sourceId = result.bookSource?.id.orEmpty()
         if (!seen.add(dedupKey(sourceId, result.bookTitle, result.bookAuthor, result.bookUrl))) return
         group.getOrPut(result.key) { mutableListOf() }.add(result)
     }
 
     /**
-     * 同一书源内判定两本书是否同一本的键：书名+作者优先（见 Book 类注释，
-     * 书籍唯一性以书名、作者、来源 3 者确定）；作者为空时退回 URL 相对路径。
+     * 同一书源内判定两本书是否同一本的键：只看书名，不看作者。
+     * 站方常把同一本书重复上架成两个书号，作者栏解析还可能不一致
+     * （例如稷下書院《生活系遊戲》两笔作者不同、一笔最新章为 null），
+     * 按书名+作者判定会留下重复笔；跨书源分组本来就只用书名，
+     * 同书源同名不同作者的书被合并的影响可接受。
      */
     internal fun dedupKey(sourceId: String, title: String, author: String, url: String): String {
-        return if (author.isNotBlank()) {
-            "$sourceId|title:$title|author:$author"
-        } else {
-            "$sourceId|path:${relativeBookPath(url)}"
-        }
+        return "$sourceId|title:$title"
     }
 
     /** 与 [dedupKey] 同规则的等价判定，用于在数据库已有书籍中找可复用的一本。 */
