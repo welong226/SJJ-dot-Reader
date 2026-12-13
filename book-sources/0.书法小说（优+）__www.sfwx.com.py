@@ -1248,7 +1248,14 @@ def _collect_chapters(source, start, ctx):
     seen_chapters = set()
     queue = [start]
     pages = 0
+    def _page_num(u):
+        nums = re.findall(r"(\d+)", urlparse(u).path)
+        return int(nums[-1]) if nums else 0
     while queue and pages < TOC_PAGE_LIMIT:
+        # Pagination links often list first pages plus the last page;
+        # visit queued pages in numeric order so chapters stay ordered.
+        if pages:
+            queue.sort(key=_page_num)
         page = queue.pop(0)
         if not page or page in seen_pages:
             continue
@@ -1319,7 +1326,7 @@ def run_details(source, url, last_chapter_url=""):
     if toc_url:
         chapters = _collect_chapters(source, toc_url, ctx)
     else:
-        chapters = _chapters_from(source, doc, root, final, ctx)
+        chapters = _collect_chapters(source, final, ctx)
     return {
         "url": url,
         "title": title,
@@ -1392,7 +1399,8 @@ _SOURCE = json.loads(r"""{
     "intro": "@get:{i}",
     "kind": "@get:{k}",
     "lastChapter": "@get:{l}",
-    "name": "@get:{n}"
+    "name": "@get:{n}",
+    "tocUrl": "@get:{t}"
   },
   "ruleToc": {
     "chapterList": ".book_list2 ul li a",
