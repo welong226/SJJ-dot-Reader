@@ -257,27 +257,8 @@ class SearchViewModel : ViewModel() {
             }.map {
                 //数据分组返回
                 it.forEach { result -> addSearchResult(group, seen, result) }
-                group.values.sortedWith { a, b ->
-                    val aEq = a.first().bookTitle == query
-                    val bEq = b.first().bookTitle == query
-                    if (aEq || bEq) {
-                        when {
-                            aEq && bEq -> return@sortedWith 0
-                            aEq -> return@sortedWith -1
-                            bEq -> return@sortedWith 1
-                        }
-                    }
-                    val aContains = a.first().bookTitle.contains(query, true)
-                    val bContains = b.first().bookTitle.contains(query, true)
-                    if (aContains || bContains) {
-                        when {
-                            aContains && bContains -> b.size.compareTo(a.size)
-                            aContains -> return@sortedWith -1
-                            bContains -> return@sortedWith 1
-                        }
-                    }
-                    b.size.compareTo(a.size)
-                }
+                // 简繁归一 + 分层排序 + junk 过滤（不改展示标题 / 入库 key）
+                SearchRanking.filterAndSort(query, group.values)
             }.conflate().flowIo()
         }
     }
