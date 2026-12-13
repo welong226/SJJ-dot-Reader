@@ -1,8 +1,10 @@
-# 免费小说（优+++）
+# 天天看小說 (ttkan.co)
 # group: 小说 书源
-# bookSourceUrl: https://cn.zhys.tw
-# Rules below are the Legado rules from pack 1331. No selectors were added.
-# kind, wordCount, isVip, and imageStyle are not Reader book fields, so they are not read.
+# bookSourceUrl: https://www.ttkan.co/
+# 2026-12-13 新增：雲端被 gatekeeper 403 擋，待手機驗證後改 0.。
+# 2026-12-13 修正：搜尋標題接受 h3/h2；gatekeeper 403 / 驗證頁改走後台 WebView，再不行彈驗證窗。
+# 2026-12-13 v2：修目錄列表為空——_WV_WAIT_JS 驗證頁改回 null；目錄改直接取詳情頁 #chapters_list（完整 470 章），
+#   章節網址由 page_direct 改寫為 /novel/pagea/{slug}_{N}.html；API 後援可解析 WebView 包在 <pre> 裡的 JSON；書名/作者 meta 改讀 property=。
 
 # Subset of Legado rule evaluation used by translated book sources.
 # Supports CSS/JSoup-style selectors, a small JSONPath subset, a small XPath
@@ -1161,6 +1163,148 @@ def _parse_doc(text):
     return BeautifulSoup(text, "html.parser")
 
 
+# ---- WebView / 驗證窗 後援（SJJ-dot-Reader master 既有 API）----
+# master 提供：
+#   WebViewClient.web_get(url, headers, javaScript, timeout) / web_post(url, postData, javaScript, timeout, encoding)
+#   SessionManager.verification_activity_get(url, headers, html, encoding, verificationKey) / verification_activity_post(url, postData, verificationKey)
+# 兩者都回傳 JSON 字串 {"url": ..., "html": ...}。WebView 與驗證窗共用全域 CookieManager。
+# App 內建的 Cloudflare 自動降級只處理 403/503 的 HTML 驗證頁，不會處理
+# gatekeeper 的 JSON 403 或 HTTP 200 的「載入中…」JS 驗證頁，所以這裡自行後援。
+# 不在 App 內（本機測試）時 import 失敗，直接略過。
+
+_WV_SESSION = requests.Session()
+
+# 驗證頁還在時回 null：BackstageWebView 只把 evaluateJavascript 的 "null" 當成「再等 1 秒重試」
+# （最多約 30 次）；回空字串 '' 會變成 '""'（非空白），被當成結果立刻回傳空 HTML，
+# 等於完全沒等驗證頁跑完。真正的頁面才回 HTML。
+_WV_WAIT_JS = (
+    "(function(){"
+    "var t=(document.title||'').replace(/^\\s+|\\s+$/g,'');"
+    "var h=document.documentElement?document.documentElement.outerHTML:'';"
+    "if(/^(just a moment|\\u8f09\\u5165\\u4e2d|\\u8bf7\\u7a0d\\u5019|\\u8acb\\u7a0d\\u5019|\\u6b63\\u5728\\u9a8c\\u8bc1\\u6d4f\\u89c8\\u5668|\\u6b63\\u5728\\u9a57\\u8b49\\u700f\\u89bd\\u5668)/i.test(t))return null;"
+    "if(h.indexOf('__gatekeeper_challenge')>=0||h.indexOf('gatekeeperChallenge')>=0||h.indexOf('challenge_required')>=0)return null;"
+    "if(h.indexOf('cf-turnstile-response')>=0&&h.indexOf('challenge-platform')>=0)return null;"
+    "return h;})()"
+)
+
+_WV_READY_JS = (
+    "(function(){"
+    "var t=(document.title||'').replace(/^\\s+|\\s+$/g,'');"
+    "var h=document.documentElement?document.documentElement.outerHTML:'';"
+    "if(/^(just a moment|\\u8f09\\u5165\\u4e2d|\\u8bf7\\u7a0d\\u5019|\\u8acb\\u7a0d\\u5019|\\u6b63\\u5728\\u9a8c\\u8bc1\\u6d4f\\u89c8\\u5668|\\u6b63\\u5728\\u9a57\\u8b49\\u700f\\u89bd\\u5668)/i.test(t))return false;"
+    "if(h.indexOf('__gatekeeper_challenge')>=0||h.indexOf('gatekeeperChallenge')>=0||h.indexOf('challenge_required')>=0)return false;"
+    "if(h.indexOf('cf-turnstile-response')>=0&&h.indexOf('challenge-platform')>=0)return false;"
+    "return true;})()"
+)
+
+
+def _wv_is_challenge(status, text):
+    """回應是否為機器人驗證頁（gatekeeper JSON 403、Cloudflare、載入中 JS 驗證）。"""
+    raw = text or ""
+    low = raw[:200000].lower()
+    if "challenge_required" in low or "__gatekeeper_challenge" in low:
+        return True
+    head = raw.lstrip()[:4000]
+    if re.search(r"<title>\s*(載入中| just a moment|just a moment|请稍候|請稍候|正在验证浏览器|正在驗證瀏覽器)", head, re.I):
+        return True
+    if "gatekeeperchallenge" in low or "正在验证浏览器" in raw[:20000]:
+        return True
+        return True
+    if status in (403, 503) and any(m in low for m in (
+            "just a moment", "cf-challenge", "challenge-platform", "cf-turnstile",
+            "checking your browser", "attention required")):
+        return True
+    return False
+
+
+def _wv_sync_cookies(url):
+    """把 WebView 全域 CookieManager 的 cookie 同步進本模組 Session。"""
+    try:
+        from android.webkit import CookieManager
+        raw = CookieManager.getInstance().getCookie(url)
+    except Exception:
+        return 0
+    if not raw:
+        return 0
+    host = urlparse(url).hostname or ""
+    count = 0
+    for part in raw.split(";"):
+        part = part.strip()
+        if "=" not in part:
+            continue
+        name, value = part.split("=", 1)
+        name = name.strip()
+        if not name:
+            continue
+        try:
+            _WV_SESSION.cookies.set(name, value.strip(), domain=host)
+            count += 1
+        except Exception:
+            pass
+    return count
+
+
+def _wv_parse_payload(raw):
+    if not raw:
+        return "", ""
+    if not isinstance(raw, str):
+        try:
+            raw = str(raw)
+        except Exception:
+            return "", ""
+    try:
+        data = json.loads(raw)
+        if isinstance(data, dict):
+            return str(data.get("url") or ""), str(data.get("html") or "")
+    except Exception:
+        pass
+    return "", raw if raw.lstrip().startswith("<") else ""
+
+
+def _wv_backstage(method, url, body=None):
+    try:
+        from WebViewClient import web_get, web_post
+    except Exception:
+        return "", ""
+    try:
+        if method == "POST":
+            raw = web_post(url, body or "", _WV_WAIT_JS, 30000, "UTF-8")
+        else:
+            raw = web_get(url, {}, _WV_WAIT_JS, 30000)
+    except BaseException as exc:
+        if "ScriptAborted" in type(exc).__name__ or "Cancelled" in type(exc).__name__:
+            raise
+        return "", ""
+    return _wv_parse_payload(raw)
+
+
+_WV_VERIFIED_HOSTS = set()
+
+
+def _wv_verification(method, url, body=None):
+    """彈出可見驗證窗讓使用者完成驗證；同一網域一次搜尋流程中最多彈一次。"""
+    host = urlparse(url).hostname or ""
+    if host in _WV_VERIFIED_HOSTS:
+        return "", ""
+    _WV_VERIFIED_HOSTS.add(host)
+    try:
+        from SessionManager import verification_activity_get, verification_activity_post
+    except Exception:
+        return "", ""
+    try:
+        if method == "POST":
+            raw = verification_activity_post(url, body or "", "")
+        else:
+            raw = verification_activity_get(url, {}, None, "utf-8", "")
+    except BaseException as exc:
+        if "ScriptAborted" in type(exc).__name__ or "Cancelled" in type(exc).__name__:
+            raise
+        return "", ""
+    final, html = _wv_parse_payload(raw)
+    _wv_sync_cookies(url)
+    return final, html
+
+
 def fetch(url, source, method="GET", body=None, charset=None, extra_headers=None):
     headers = {}
     headers.update(source.get("headers") or {})
@@ -1177,22 +1321,86 @@ def fetch(url, source, method="GET", body=None, charset=None, extra_headers=None
         data = (body or "").encode(cs)
         headers.setdefault("Content-Type", "application/x-www-form-urlencoded")
     kwargs = {"headers": headers, "timeout": (8, 20), "allow_redirects": True}
+    _wv_sync_cookies(url)
+    response = None
+    net_error = None
     try:
-        response = requests.request(method, url, data=data, **kwargs)
-    except requests.exceptions.SSLError:
-        if not source.get("insecure"):
-            raise
-        import urllib3
-        urllib3.disable_warnings()
-        response = requests.request(method, url, data=data, verify=False, **kwargs)
-    response.raise_for_status()
-    if charset:
-        response.encoding = charset
-    elif not response.encoding or response.encoding.lower() == "iso-8859-1":
-        response.encoding = response.apparent_encoding or "utf-8"
-    text = response.text
-    return _parse_doc(text), response.url, text
+        try:
+            response = _WV_SESSION.request(method, url, data=data, **kwargs)
+        except requests.exceptions.SSLError:
+            if not source.get("insecure"):
+                raise
+            import urllib3
+            urllib3.disable_warnings()
+            response = _WV_SESSION.request(method, url, data=data, verify=False, **kwargs)
+    except requests.exceptions.RequestException as exc:
+        net_error = exc
 
+    if response is not None:
+        if charset:
+            response.encoding = charset
+        elif not response.encoding or response.encoding.lower() == "iso-8859-1":
+            response.encoding = response.apparent_encoding or "utf-8"
+        text = response.text
+        if not _wv_is_challenge(response.status_code, text):
+            response.raise_for_status()
+            return _parse_doc(text), response.url, text
+
+    # 被驗證頁擋住（或連線失敗）：先用後台 WebView，再用可見驗證窗
+    post_body = body if method == "POST" else None
+    final, html = _wv_backstage(method, url, post_body)
+    if html and not _wv_is_challenge(200, html):
+        _wv_sync_cookies(final or url)
+        return _parse_doc(html), (final or url), html
+
+    final, html = _wv_verification(method, url, post_body)
+    verified_html = html if html and not _wv_is_challenge(200, html) else ""
+    if final or html:
+        # 驗證後 cookie 已同步：用原本的請求方式重送一次（POST 搜尋尤其需要，
+        # 因為驗證窗 loadInitial 會先 GET 一次同一網址，回傳的可能不是搜尋結果頁）
+        _wv_sync_cookies(url)
+        try:
+            retry = _WV_SESSION.request(method, url, data=data, **kwargs)
+            if charset:
+                retry.encoding = charset
+            elif not retry.encoding or retry.encoding.lower() == "iso-8859-1":
+                retry.encoding = retry.apparent_encoding or "utf-8"
+            retry_text = retry.text
+            if retry.status_code < 400 and not _wv_is_challenge(retry.status_code, retry_text):
+                return _parse_doc(retry_text), retry.url, retry_text
+        except requests.exceptions.RequestException:
+            pass
+    if verified_html and (method != "POST" or _wv_post_echoed(verified_html, body)):
+        return _parse_doc(verified_html), (final or url), verified_html
+    if response is not None:
+        response.raise_for_status()
+        raise RuntimeError("站方驗證頁未能通過：%s" % url)
+    raise net_error
+
+
+def _wv_post_echoed(html, body):
+    """POST 驗證窗回傳的頁面是否帶回了送出的關鍵字（避免把首頁誤當成搜尋結果）。"""
+    if not body:
+        return True
+    from urllib.parse import parse_qs, unquote_plus
+    try:
+        fields = parse_qs(body, keep_blank_values=False)
+    except Exception:
+        return True
+    keys = [v for name in ("searchkey", "keyword", "q", "searchword") for v in fields.get(name, [])]
+    if not keys:
+        return True
+    text = html or ""
+    for key in keys:
+        key = unquote_plus(key).strip()
+        if key and key in text:
+            return True
+    # 關鍵字可能被站方轉成繁/簡體而對不上；只要不是首頁、且頁面有書連結就接受
+    title = re.search(r"<title>\s*([^<]*)", text, re.I)
+    title = title.group(1).strip() if title else ""
+    if title == "繁體小說" and "search();" in text:
+        return False
+    return "/novels/no" in text or "/novel/" in text
 
 def abs_url(value, base):
     value = (value or "").strip()
@@ -1248,7 +1456,14 @@ def _collect_chapters(source, start, ctx):
     seen_chapters = set()
     queue = [start]
     pages = 0
+    def _page_num(u):
+        nums = re.findall(r"(\d+)", urlparse(u).path)
+        return int(nums[-1]) if nums else 0
     while queue and pages < TOC_PAGE_LIMIT:
+        # Pagination links often list first pages plus the last page;
+        # visit queued pages in numeric order so chapters stay ordered.
+        if pages:
+            queue.sort(key=_page_num)
         page = queue.pop(0)
         if not page or page in seen_pages:
             continue
@@ -1319,7 +1534,7 @@ def run_details(source, url, last_chapter_url=""):
     if toc_url:
         chapters = _collect_chapters(source, toc_url, ctx)
     else:
-        chapters = _chapters_from(source, doc, root, final, ctx)
+        chapters = _collect_chapters(source, final, ctx)
     return {
         "url": url,
         "title": title,
@@ -1363,64 +1578,291 @@ def run_content(source, url):
     return body.strip()
 
 _SOURCE = json.loads(r"""{
-  "name": "免费小说（优+++）",
+  "name": "天天看小說",
   "group": "小说 书源",
-  "bookSourceUrl": "https://cn.zhys.tw",
-  "site": "https://cn.zhys.tw",
-  "headers": {
-    "User-Agent": "Mozilla/5.0 (Linux; Android 12; SM-G9810) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36"
-  },
+  "bookSourceUrl": "https://www.ttkan.co/",
+  "site": "https://www.ttkan.co/",
+  "headers": {},
   "insecure": false,
   "search": {
-    "url": "/search?q={{key}}&page={{page}}",
+    "url": "/novel/search?q={{key}}",
     "method": "GET",
     "body": null,
     "charset": null,
     "headers": {}
   },
   "ruleSearch": {
-    "author": "p[itemprop='author']@text",
-    "bookList": "li[itemprop='mainEntity']",
-    "bookUrl": "a[itemprop='url']@href",
-    "coverUrl": "img[itemprop='image']@src",
-    "kind": "span[itemprop='genre']@text",
-    "name": "h2[itemprop='name']@text"
+    "author": "li.1@text",
+    "bookList": ".novel_cell",
+    "bookUrl": "a.0@href",
+    "coverUrl": "amp-img@src",
+    "intro": "li.2@text##簡介：|简介：",
+    "name": "h3@text||h2@text"
   },
   "ruleBookInfo": {
-    "author": "a[href*='/author/']@text",
-    "coverUrl": "figure img@src||img@src",
-    "intro": "div[itemprop='description']@text",
-    "kind": "ol li:nth-child(3) a@text",
-    "name": "h1@text",
-    "wordCount": "span:contains('万字')@text"
+    "author": "[name$=author]@content",
+    "coverUrl": "[property=\"og:image\"]@content",
+    "intro": "[name$=description]@content",
+    "kind": "[name~=category|status]@content",
+    "lastChapter": "[name$=_chapter_name]@content",
+    "name": "[name$=book_name]@content"
   },
   "ruleToc": {
-    "chapterList": "#full-catalog a[href*='/read/']",
-    "chapterName": "text##上次阅读",
-    "chapterUrl": "href"
+    "chapterList": "$.items[*]",
+    "chapterName": "$.chapter_name",
+    "chapterUrl": "$.chapter_id"
   },
   "ruleContent": {
-    "content": "#article-content@html",
-    "replaceRegex": "##<p>\\s*第\\d+章\\s+.*?</p>||请收藏本站.*|.*记住本站域名.*|.*免费小说.*"
+    "content": ".content@p@html"
   }
 }""")
 
 
+# ---- 天天看小說 (ttkan.co) 站點邏輯 ----
+# 規則來源：yckceo 墨辰包「天天看书（优+++）」cn.ttkan.co 原始 Legado 規則，
+# 原規則 tocUrl / chapterUrl 含 JS 被轉換器拒絕，這裡改用自訂 Python：
+# 目錄走 /api/nq/amp_novel_chapters JSON，章節網址 /novel/pagea/{slug}_{chapter_id}.html。
+# 2026-12-13 雲端實測：www/cn/tw 三個子網域皆回 403 gatekeeper challenge
+# （機房 IP 被擋），手機網路需再驗證，故前綴先標 2.。
+
+from urllib.parse import quote as _quote
+from urllib.parse import parse_qs as _parse_qs, unquote as _unquote
+
+_TTKAN_HOSTS = ("https://www.ttkan.co", "https://tw.ttkan.co", "https://cn.ttkan.co")
+_TTKAN_MAIN = "https://www.ttkan.co"
+
+
+def _ttkan_slug(url):
+    url = url or ""
+    match = re.search(r"/novel/chapters/([^/?#]+)", url)
+    if match:
+        return _unquote(match.group(1))
+    match = re.search(r"[?&]novel_id=([^&#]+)", url)
+    if match:
+        return _unquote(match.group(1))
+    match = re.search(r"/novel/pagea/([^/?#]+?)_\d+(?:_\d+)?\.html", url)
+    if match:
+        return _unquote(match.group(1))
+    return ""
+
+
+def _ttkan_search(query):
+    last_error = None
+    for host in _TTKAN_HOSTS:
+        try:
+            doc, final, _text = fetch(
+                host + "/novel/search?q=" + _quote(query), _SOURCE)
+        except Exception as exc:  # 403 等，換下一個子網域
+            last_error = exc
+            continue
+        results = []
+        cells = doc.select(".novel_cell") if hasattr(doc, "select") else []
+        for cell in cells:
+            link = cell.select_one("a[href]")
+            title_node = cell.select_one("h3") or cell.select_one("h2")
+            if not link or not title_node:
+                continue
+            lis = cell.select("li")
+            author = lis[1].get_text(" ", strip=True) if len(lis) > 1 else ""
+            cover_node = cell.select_one("amp-img[src], img[src]")
+            results.append({
+                "bookTitle": title_node.get_text(" ", strip=True),
+                "bookUrl": abs_url(link.get("href", ""), final),
+                "bookAuthor": author,
+                "bookCover": abs_url(cover_node.get("src", ""), final) if cover_node else None,
+                "latestChapter": None,
+            })
+        if results:
+            return results
+    if last_error is not None:
+        raise last_error
+    return []
+
+
+def _ttkan_json(data, text):
+    """API 回應轉 dict。直接請求時是 JSON；經後台 WebView 時 Chrome 會把 JSON
+    包成 <html><body><pre>{...}</pre></body></html>，要從 <pre> 取回原文。"""
+    if isinstance(data, dict):
+        return data
+    candidates = []
+    if hasattr(data, "select_one"):
+        pre = data.select_one("pre")
+        if pre is not None:
+            candidates.append(pre.get_text())
+        body = data.body if getattr(data, "body", None) is not None else data
+        candidates.append(body.get_text())
+    candidates.append(text or "")
+    for raw in candidates:
+        raw = (raw or "").strip()
+        start = raw.find("{")
+        if start < 0:
+            continue
+        try:
+            parsed = json.loads(raw[start:raw.rfind("}") + 1])
+        except Exception:
+            continue
+        if isinstance(parsed, dict):
+            return parsed
+    return None
+
+
+def _ttkan_chapter_url(slug, cid):
+    return _TTKAN_MAIN + "/novel/pagea/%s_%s.html" % (slug, cid)
+
+
+def _ttkan_chapters_from_page(doc, slug):
+    """詳情頁 /novel/chapters/{slug} 伺服器端就輸出完整目錄：
+    #chapters_list .chapter_cell a[href="/novel/user/page_direct?novel_id=..&page=N"]。
+    page_direct 會轉址到 wa01.com（另一個 gatekeeper），所以章節網址改寫成
+    同站的 /novel/pagea/{slug}_{N}.html（N 與 API 的 chapter_id 相同）。"""
+    chapters = []
+    if not hasattr(doc, "select"):
+        return chapters
+    # 前 24 章在 #chapters_list，其餘在 <details id="chapters_more"> 內的 #full_chapters
+    links = doc.select(".chapters_frame .chapter_cell a[href]") or doc.select(".chapter_cell a[href]")
+    if not links:
+        links = doc.select('a[href*="page_direct"], a[href*="/novel/pagea/"]')
+    seen = set()
+    for link in links:
+        href = link.get("href", "") or ""
+        name = link.get_text(" ", strip=True) or (link.get("aria-label") or "").strip()
+        if not name:
+            continue
+        cid = None
+        m = re.search(r"[?&]page=(\d+)", href)
+        if m:
+            cid = m.group(1)
+        else:
+            m = re.search(r"/novel/pagea/[^/?#]+?_(\d+)(?:_\d+)?\.html", href)
+            if m:
+                cid = m.group(1)
+        if cid is None or not slug:
+            continue
+        if cid in seen:
+            continue
+        seen.add(cid)
+        chapters.append({"title": name, "url": _ttkan_chapter_url(slug, cid), "_cid": int(cid)})
+    chapters.sort(key=lambda c: c["_cid"])
+    for c in chapters:
+        c.pop("_cid", None)
+    return chapters
+
+
+def _ttkan_chapters_from_api(slug):
+    chapters = []
+    for host in _TTKAN_HOSTS:
+        for lang in ("tw", "cn"):
+            api = (host + "/api/nq/amp_novel_chapters?language=" + lang
+                   + "&novel_id=" + _quote(slug)
+                   + "&__amp_source_origin=" + _quote(host, safe=""))
+            try:
+                data, _final, text = fetch(api, _SOURCE)
+            except Exception:
+                continue
+            data = _ttkan_json(data, text)
+            items = data.get("items") if isinstance(data, dict) else None
+            if not items:
+                continue
+            for item in items:
+                if not isinstance(item, dict):
+                    continue
+                name = str(item.get("chapter_name") or "").strip()
+                cid = item.get("chapter_id")
+                if not name or cid is None:
+                    continue
+                chapters.append({"title": name, "url": _ttkan_chapter_url(slug, cid)})
+            if chapters:
+                return chapters
+    return chapters
+
+
+def _ttkan_details(url):
+    slug = _ttkan_slug(url)
+    detail_url = url
+    if slug and "/novel/chapters/" not in (url or ""):
+        detail_url = _TTKAN_MAIN + "/novel/chapters/" + _quote(slug)
+    doc, final, _text = fetch(detail_url, _SOURCE)
+    if not slug:
+        slug = _ttkan_slug(final)
+
+    def meta(suffix):
+        if not hasattr(doc, "select_one"):
+            return ""
+        # 站方用 property="og:novel:book_name" / property="og:novel:author"，不是 name=
+        node = (doc.select_one('[property$="%s"]' % suffix)
+                or doc.select_one('[name$="%s"]' % suffix))
+        return (node.get("content", "").strip() if node else "")
+
+    title = meta("book_name")
+    if not title and hasattr(doc, "select_one"):
+        h1 = doc.select_one(".novel_info h1") or doc.select_one("h1")
+        title = h1.get_text(" ", strip=True) if h1 else ""
+    author = meta("author")
+    intro = meta("description")
+    cover_node = doc.select_one('[property="og:image"]') if hasattr(doc, "select_one") else None
+    cover = abs_url(cover_node.get("content", ""), final) if cover_node else None
+
+    # 先用詳情頁本身的完整目錄（同一次請求，不再多打 API）；沒有才退回 JSON API。
+    chapters = _ttkan_chapters_from_page(doc, slug)
+    if not chapters and slug:
+        chapters = _ttkan_chapters_from_api(slug)
+    return {
+        "url": url,
+        "title": title,
+        "author": author,
+        "cover": cover or None,
+        "intro": intro,
+        "chapterList": chapters,
+    }
+
+
+def _ttkan_normalize_content_url(url):
+    """page_direct / wa01.com 章節網址一律改成 www.ttkan.co/novel/pagea/{slug}_{N}.html。"""
+    url = url or ""
+    m = re.search(r"/novel/user/page_direct\?([^#]*)", url)
+    if m:
+        q = _parse_qs(m.group(1))
+        slug = (q.get("novel_id") or [""])[0]
+        page = (q.get("page") or ["1"])[0]
+        if slug and page.isdigit():
+            return _ttkan_chapter_url(slug, page)
+    m = re.search(r"^https?://(?:www\.)?wa01\.com(/novel/pagea/.*)$", url)
+    if m:
+        return _TTKAN_MAIN + m.group(1)
+    return url
+
+
+def _ttkan_content(url):
+    doc, final, _text = fetch(_ttkan_normalize_content_url(url), _SOURCE)
+    node = None
+    if hasattr(doc, "select_one"):
+        node = doc.select_one(".content") or doc.select_one("#content") \
+            or doc.select_one("article")
+    if node is None:
+        return ""
+    for junk in node.select("script, style, .ad_center_wrap, .mobadsq, amp-ad, ins"):
+        junk.decompose()
+    paragraphs = [p.get_text(" ", strip=True) for p in node.select("p")]
+    paragraphs = [p for p in paragraphs if p]
+    if paragraphs:
+        return "\n".join(paragraphs)
+    return node.get_text("\n", strip=True)
+
+
 def getSiteUrl():
-    """书源网址，供链接导入和搜索结果归属。"""
     return _SOURCE["site"]
 
 
 def search(query):
-    """按 ruleSearch 搜索，只请求第一页。"""
-    return run_search(_SOURCE, query)
+    _WV_VERIFIED_HOSTS.clear()  # 每次呼叫最多彈一次驗證窗
+    return _ttkan_search(query)
 
 
 def getDetails(url, lastChapterUrl):
-    """按 ruleBookInfo 和 ruleToc 取详情与升序目录。lastChapterUrl 不截断目录。"""
-    return run_details(_SOURCE, url, lastChapterUrl or "")
+    _WV_VERIFIED_HOSTS.clear()  # 每次呼叫最多彈一次驗證窗
+    return _ttkan_details(url)
 
 
 def getChapterContent(url):
-    """按 ruleContent 取正文。有 nextContentUrl 时按规则继续取后续页。"""
-    return run_content(_SOURCE, url)
+    _WV_VERIFIED_HOSTS.clear()  # 每次呼叫最多彈一次驗證窗
+    return _ttkan_content(url)
