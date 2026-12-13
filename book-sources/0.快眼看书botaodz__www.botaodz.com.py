@@ -1396,7 +1396,7 @@ _SOURCE = json.loads(r"""{
   },
   "ruleToc": {
     "chapterList": "class.hide@tag.a",
-    "chapterName": "text##(?<=\\d章\\h)\\d+(\\+\\d+)?[，、]|(?<!^|[章卷部集]\\h?|[零一二三四五六七八九十][、\\h])[（［【\\{\\[\\(](?![一二三四五六七八九十]{1,3}\\W$|\\d{1,3}\\D$|[上中下完终续]\\W)[^（［【\\{\\[\\(]+|^(?=请\\w{0,2}假|解释|上架|推封|新书)\\S{2,}$",
+    "chapterName": "text",
     "chapterUrl": "href"
   },
   "ruleContent": {

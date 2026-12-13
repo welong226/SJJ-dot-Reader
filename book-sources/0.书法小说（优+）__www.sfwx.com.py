@@ -1379,7 +1379,7 @@ _SOURCE = json.loads(r"""{
   "ruleSearch": {
     "author": "span.0@text",
     "bookList": ".col-12 dl",
-    "bookUrl": "a@href",
+    "bookUrl": "a.0@href",
     "coverUrl": "img@src",
     "kind": ".book_other[1:2]@text##状态|更新时间|：",
     "lastChapter": ".book_other.-1@text##最新章节：",
