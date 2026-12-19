@@ -1,6 +1,6 @@
 # 书法小说（优+）
 # group: 小说 书源
-# bookSourceUrl: http://www.sfwx.com/
+# bookSourceUrl: https://www.sfwx.com/
 # Rules below are the Legado rules from pack 1331. No selectors were added.
 # kind, wordCount, isVip, and imageStyle are not Reader book fields, so they are not read.
 
@@ -1372,8 +1372,8 @@ def run_content(source, url):
 _SOURCE = json.loads(r"""{
   "name": "书法小说（优+）",
   "group": "小说 书源",
-  "bookSourceUrl": "http://www.sfwx.com/",
-  "site": "http://www.sfwx.com/",
+  "bookSourceUrl": "https://www.sfwx.com/",
+  "site": "https://www.sfwx.com/",
   "headers": {},
   "insecure": false,
   "search": {
