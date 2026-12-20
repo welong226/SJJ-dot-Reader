@@ -1,6 +1,6 @@
 # 同人小说（优）
 # group: 小说 书源
-# bookSourceUrl: http://tongren.faloo.com
+# bookSourceUrl: https://tongren.faloo.com
 # Rules below are the Legado rules from pack 1331. No selectors were added.
 # kind, wordCount, isVip, and imageStyle are not Reader book fields, so they are not read.
 
@@ -1365,8 +1365,8 @@ def run_content(source, url):
 _SOURCE = json.loads(r"""{
   "name": "同人小说（优）",
   "group": "小说 书源",
-  "bookSourceUrl": "http://tongren.faloo.com",
-  "site": "http://tongren.faloo.com",
+  "bookSourceUrl": "https://tongren.faloo.com/",
+  "site": "https://tongren.faloo.com/",
   "headers": {
     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/123.0.0.0 Safari/537.36"
   },

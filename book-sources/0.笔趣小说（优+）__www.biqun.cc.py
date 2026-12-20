@@ -1,6 +1,6 @@
 # 笔趣小说（优+）
 # group: 小说 书源
-# bookSourceUrl: http://www.biqun.cc
+# bookSourceUrl: https://www.biqun.cc
 # Rules below are the Legado rules from pack 1331. No selectors were added.
 # kind, wordCount, isVip, and imageStyle are not Reader book fields, so they are not read.
 
@@ -1365,14 +1365,14 @@ def run_content(source, url):
 _SOURCE = json.loads(r"""{
   "name": "笔趣小说（优+）",
   "group": "小说 书源",
-  "bookSourceUrl": "http://www.biqun.cc",
-  "site": "http://www.biqun.cc",
+  "bookSourceUrl": "https://www.biqun.cc/",
+  "site": "https://www.biqun.cc/",
   "headers": {
     "User-Agent": "Mozilla/5.0 (Linux; Android 9) Mobile Safari/537.36"
   },
   "insecure": false,
   "search": {
-    "url": "http://www.biqun.cc/search/result.html?searchkey={{key}}",
+    "url": "https://www.biqun.cc/search/result.html?searchkey={{key}}",
     "method": "GET",
     "body": null,
     "charset": null,

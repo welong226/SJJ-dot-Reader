@@ -1379,7 +1379,7 @@ _SOURCE = json.loads(r"""{
   "ruleSearch": {
     "author": "@css:.grow>div:nth-child(2)@text",
     "bookList": "@css:.main-list-container>div.h-36",
-    "bookUrl": "a@href",
+    "bookUrl": "a.0@href",
     "checkKeyWord": "加",
     "coverUrl": "img@src",
     "intro": "@css:.grow>div:nth-child(3)@text",
@@ -1394,9 +1394,9 @@ _SOURCE = json.loads(r"""{
     "name": "@css:.listshadow1 .text-danger:first-child h2@text"
   },
   "ruleToc": {
-    "chapterList": "@css:.shadow-listshadow1 .grid .text-danger",
-    "chapterName": "class.text-danger@text",
-    "chapterUrl": "class.text-danger@href"
+    "chapterList": "@css:.shadow-listshadow1 .grid a.text-danger",
+    "chapterName": "text",
+    "chapterUrl": "href"
   },
   "ruleContent": {
     "content": "{{@css:.text-content1 .c-en@text||.text-content1@text}}"
