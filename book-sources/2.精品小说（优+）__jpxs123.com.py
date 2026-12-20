@@ -1373,17 +1373,17 @@ _SOURCE = json.loads(r"""{
     "url": "/e/search/indexsearch.php",
     "method": "POST",
     "body": "keyboard={{key}}&show=title&classid=0",
-    "charset": "gb2312",
+    "charset": "gbk",
     "headers": {}
   },
   "ruleSearch": {
-    "author": "##作者.([^<]+)##$1###",
+    "author": "",
     "bookList": ".bk",
     "bookUrl": "a.1@href",
     "coverUrl": "img@src",
     "intro": "p@text##简介.",
     "kind": "label@text",
-    "name": "a.1@text"
+    "name": "h3@a@text"
   },
   "ruleBookInfo": {
     "author": ".infos a.0@text",

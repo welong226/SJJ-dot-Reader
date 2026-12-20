@@ -1368,7 +1368,8 @@ _SOURCE = json.loads(r"""{
   "bookSourceUrl": "https://www.20xs.org",
   "site": "https://www.20xs.org",
   "headers": {
-    "cookie": "Hm_lvt_9fbd4deb6f6233d8b76d2cdf00af401d=1625015016"
+    "cookie": "Hm_lvt_9fbd4deb6f6233d8b76d2cdf00af401d=1625015016",
+    "Referer": "https://www.20xs.org/"
   },
   "insecure": false,
   "search": {

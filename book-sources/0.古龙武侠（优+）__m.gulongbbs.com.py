@@ -1,6 +1,6 @@
 # 古龙武侠（优+）
 # group: 小说 书源
-# bookSourceUrl: http://m.gulongbbs.com/wuxia
+# bookSourceUrl: https://m.gulongbbs.com/wuxia
 # Rules below are the Legado rules from pack 1331. No selectors were added.
 # kind, wordCount, isVip, and imageStyle are not Reader book fields, so they are not read.
 
@@ -1365,12 +1365,12 @@ def run_content(source, url):
 _SOURCE = json.loads(r"""{
   "name": "古龙武侠（优+）",
   "group": "小说 书源",
-  "bookSourceUrl": "http://m.gulongbbs.com/wuxia",
-  "site": "http://m.gulongbbs.com/wuxia",
+  "bookSourceUrl": "https://m.gulongbbs.com/wuxia",
+  "site": "https://m.gulongbbs.com/wuxia",
   "headers": {},
   "insecure": false,
   "search": {
-    "url": "http://m.gulongbbs.com/index.php?m=search&c=index&a=init&typeid=1&siteid=1&q={{key}}",
+    "url": "https://m.gulongbbs.com/index.php?m=search&c=index&a=init&typeid=1&siteid=1&q={{key}}",
     "method": "GET",
     "body": null,
     "charset": null,
