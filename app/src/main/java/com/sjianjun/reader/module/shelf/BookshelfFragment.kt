@@ -142,7 +142,16 @@ class BookshelfFragment : Fragment() {
             }
 
             R.id.import_txt -> {
-                importTxt.launch(arrayOf("text/plain"))
+                importTxt.launch(
+                    arrayOf(
+                        "text/plain",
+                        "application/epub+zip",
+                        "application/epub",
+                        "application/zip",
+                        "application/octet-stream",
+                        "*/*"
+                    )
+                )
                 true
             }
 
