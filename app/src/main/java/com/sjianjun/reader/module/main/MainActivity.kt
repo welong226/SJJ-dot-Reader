@@ -34,14 +34,11 @@ import com.sjianjun.reader.BaseActivity
 import com.sjianjun.reader.BuildConfig
 import com.sjianjun.reader.CrashLog
 import com.sjianjun.reader.R
-import com.sjianjun.reader.URL
 import com.sjianjun.reader.databinding.ActivityMainBinding
 import com.sjianjun.reader.databinding.MainMenuNavHeaderBinding
 import com.sjianjun.reader.handleDefaultException
 import com.sjianjun.reader.module.bookcity.AdBlock
 import com.sjianjun.reader.module.browser.BrowserFragment
-import com.sjianjun.reader.module.bookcity.BrowserSession
-import com.sjianjun.reader.module.bookcity.WebViewBrowserActivity
 import com.sjianjun.reader.preferences.appEssentials
 import com.sjianjun.reader.preferences.globalConfig
 import com.sjianjun.reader.python.DnsWarmUp
@@ -183,7 +180,6 @@ class MainActivity : BaseActivity() {
         appBarConfiguration = AppBarConfiguration.Builder(
             R.id.bookShelfFragment,
             R.id.searchFragment,
-            R.id.browserBookCityFragment,
             R.id.novelScriptFragment,
             R.id.settingsFragment,
             R.id.aboutFragment
@@ -206,19 +202,7 @@ class MainActivity : BaseActivity() {
             }
             // 再导航到目标（如果当前不是目标页面）
             if (navController.currentDestination?.id != item.itemId) {
-                if (item.itemId == R.id.browserBookCityFragment) {
-                    // 书城以内嵌 Fragment 形式打开，参数与独立浏览器的入口保持一致：
-                    // 优先恢复到上次退出时的页面，否则打开配置的主页；并恢复上次的标签列表
-                    navController.navigate(
-                        item.itemId,
-                        Bundle().apply {
-                            putString(URL, BrowserSession.consumeResume() ?: globalConfig.bookCityUrl)
-                            putBoolean(WebViewBrowserActivity.RESTORE_TABS, true)
-                        }
-                    )
-                } else {
-                    navController.navigate(item.itemId)
-                }
+                navController.navigate(item.itemId)
             }
             binding?.drawerLayout?.closeDrawer(GravityCompat.START)
             true

@@ -16,11 +16,13 @@ object PCloudCredentials {
     private const val KEY_EMAIL = "email"
     private const val KEY_PASSWORD = "password"
     private const val KEY_SERVER = "server"
+    private const val KEY_CUSTOM_URL = "custom_url"
     private const val KEY_LAST_SYNC_AT = "last_sync_at"
 
     enum class Server(val baseUrl: String, val label: String) {
         US("https://webdav.pcloud.com", "美區"),
-        EU("https://ewebdav.pcloud.com", "歐區")
+        EU("https://ewebdav.pcloud.com", "歐區"),
+        CUSTOM("", "自訂 WebDAV")
     }
 
     private val prefs: SharedPreferences by lazy {
@@ -54,6 +56,22 @@ object PCloudCredentials {
         set(value) {
             prefs.edit().putString(KEY_SERVER, value.name).apply()
         }
+
+    /** 自訂 WebDAV 基底網址，例如 https://example.com/sjj-dav */
+    var customUrl: String?
+        get() = prefs.getString(KEY_CUSTOM_URL, null)
+        set(value) {
+            prefs.edit().putString(KEY_CUSTOM_URL, value).apply()
+        }
+
+    /** 目前選擇的 WebDAV 基底網址。自訂伺服器會做 HTTPS 正規化。 */
+    fun resolvedBaseUrl(): String {
+        return if (server == Server.CUSTOM) {
+            WebDavUrls.normalizeHttpsBaseUrl(customUrl)
+        } else {
+            server.baseUrl
+        }
+    }
 
     /** 上次同步成功的時間（毫秒），0 表示尚未同步。 */
     var lastSyncAt: Long

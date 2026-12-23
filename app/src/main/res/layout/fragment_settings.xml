@@ -154,7 +154,7 @@
                     style="@style/text_body2"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="pCloud 同步"
+                    android:text="同步 / 備份"
                     android:textColor="@color/dn_colorAccent" />
 
                 <TextView
@@ -164,6 +164,52 @@
                     android:text="只同步書架、書源、閱讀進度；章節快取不同步。刪除的書不會同步刪除，下次下載會回來。"
                     android:textColor="@color/dn_text_color_black"
                     android:textSize="12sp" />
+
+                <RadioGroup
+                    android:id="@+id/pcloud_server_group"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:orientation="vertical">
+
+                    <RadioButton
+                        android:id="@+id/pcloud_server_us"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:checked="true"
+                        android:text="pCloud 美區"
+                        android:textColor="@color/dn_text_color_black" />
+
+                    <RadioButton
+                        android:id="@+id/pcloud_server_eu"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="pCloud 歐區"
+                        android:textColor="@color/dn_text_color_black" />
+
+                    <RadioButton
+                        android:id="@+id/pcloud_server_custom"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="自訂 WebDAV"
+                        android:textColor="@color/dn_text_color_black" />
+                </RadioGroup>
+
+                <com.google.android.material.textfield.TextInputLayout
+                    android:id="@+id/pcloud_url_input_layout"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:hint="WebDAV 伺服器網址（HTTPS）"
+                    android:visibility="gone"
+                    android:textColorHint="@color/dn_text_color_black">
+
+                    <com.google.android.material.textfield.TextInputEditText
+                        android:id="@+id/pcloud_url_input"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:inputType="textUri" />
+                </com.google.android.material.textfield.TextInputLayout>
 
                 <com.google.android.material.textfield.TextInputLayout
                     android:id="@+id/pcloud_email_input_layout"
@@ -194,30 +240,6 @@
                         android:layout_height="wrap_content"
                         android:inputType="textPassword" />
                 </com.google.android.material.textfield.TextInputLayout>
-
-                <RadioGroup
-                    android:id="@+id/pcloud_server_group"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="8dp"
-                    android:orientation="horizontal">
-
-                    <RadioButton
-                        android:id="@+id/pcloud_server_us"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:checked="true"
-                        android:text="美區"
-                        android:textColor="@color/dn_text_color_black" />
-
-                    <RadioButton
-                        android:id="@+id/pcloud_server_eu"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginStart="16dp"
-                        android:text="歐區"
-                        android:textColor="@color/dn_text_color_black" />
-                </RadioGroup>
 
                 <androidx.constraintlayout.widget.ConstraintLayout
                     android:layout_width="match_parent"
