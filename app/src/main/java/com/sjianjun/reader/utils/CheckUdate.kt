@@ -20,10 +20,23 @@ import kotlin.coroutines.resume
 
 
 enum class Channels {
+    GITHUB {
+        override suspend fun getReleaseInfo(): ReleasesInfo {
+            val body = http.get(
+                GithubReleaseParser.RELEASES_API,
+                header = mapOf("Accept" to "application/vnd.github+json")
+            ).body
+            return GithubReleaseParser.pickRelease(body, BuildConfig.DEBUG)
+                ?: throw IllegalStateException("GitHub Releases 沒有可用的 APK")
+        }
+    },
     PGY {
         override suspend fun getReleaseInfo(): ReleasesInfo {
             val _api_key = BuildConfig.PGY_API_KEY
             val appKey = BuildConfig.PGY_APP_KEY
+            if (_api_key.isBlank() || appKey.isBlank()) {
+                throw IllegalStateException("未設定蒲公英金鑰")
+            }
             val url =
                 "https://www.pgyer.com/apiv2/app/check?_api_key=${_api_key}&appKey=${appKey}"
             val info = JSONObject(http.get(url).body).getJSONObject("data")
@@ -74,7 +87,11 @@ suspend fun checkUpdate(fromUser: Boolean = true) = withIo {
 
     Log.i("版本更新信息：${releasesInfo}")
     if (releasesInfo == null) {
-        toast("版本信息加载失败", Toast.LENGTH_SHORT)
+        if (fromUser) {
+            toast("版本信息加载失败", Toast.LENGTH_SHORT)
+        } else {
+            Log.i("启动自动检查更新失败，略过提示")
+        }
         Log.i("▶Launch checkUpdate 版本信息为空，提前 return（crashes 不清零）")
         return@withIo
     }

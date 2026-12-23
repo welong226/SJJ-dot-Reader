@@ -8,9 +8,10 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 
 /**
- * pCloud WebDAV 手動同步：只同步書架、書源、閱讀進度。
+ * WebDAV 手動同步：只同步書架、書源、閱讀進度。
  *
- * 同步檔是 pCloud 上 /SJJ-Reader/sjj-sync.json 一個 JSON。
+ * 同步檔是遠端 /SJJ-Reader/sjj-sync.json 一個 JSON。
+ * 預設伺服器是 pCloud 美區 / 歐區，也可改用自訂 HTTPS WebDAV。
  * 上傳：把本地三張表匯出成 JSON，用 PUT 覆蓋雲端檔案。
  * 下載：把雲端檔案 GET 下來，逐筆合併進本地資料庫。
  *
@@ -32,9 +33,9 @@ object PCloudSyncManager {
         val email = PCloudCredentials.email?.trim().orEmpty()
         val password = PCloudCredentials.password.orEmpty()
         if (email.isEmpty() || password.isEmpty()) {
-            throw WebDavException("請先在設定頁填入 pCloud 帳號與密碼")
+            throw WebDavException("請先在設定頁填入帳號與密碼")
         }
-        return WebDavClient(PCloudCredentials.server.baseUrl, email, password)
+        return WebDavClient(PCloudCredentials.resolvedBaseUrl(), email, password)
     }
 
     /** 上傳：匯出本地書架、書源、閱讀進度，覆蓋雲端同步檔。 */
