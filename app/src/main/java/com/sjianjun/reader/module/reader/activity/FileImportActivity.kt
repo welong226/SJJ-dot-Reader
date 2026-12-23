@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import android.provider.OpenableColumns
 import androidx.activity.enableEdgeToEdge
 import com.sjianjun.coroutine.launchIo
 import com.sjianjun.coroutine.withIo
@@ -17,6 +18,9 @@ import com.sjianjun.reader.bean.Chapter
 import com.sjianjun.reader.bean.ChapterContent
 import com.sjianjun.reader.bean.ReadingRecord
 import com.sjianjun.reader.databinding.ReaderActivityFileImportBinding
+import com.sjianjun.reader.module.reader.epub.EpubParseException
+import com.sjianjun.reader.module.reader.epub.EpubParser
+import com.sjianjun.reader.module.reader.epub.LocalBookFormat
 import com.sjianjun.reader.repository.BookUseCase
 import com.sjianjun.reader.repository.DbFactory
 import com.sjianjun.reader.repository.DbFactory.db
@@ -68,14 +72,14 @@ class FileImportActivity : BaseActivity() {
         }
         val intent: Intent = intent
         val uri: Uri? = intent.data
-        readTxt(uri)
+        importFile(uri)
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         val intent: Intent = intent
         val uri: Uri? = intent.data
-        readTxt(uri)
+        importFile(uri)
     }
 
     //状态刷新至少间隔1秒。给用户看看
@@ -112,91 +116,215 @@ class FileImportActivity : BaseActivity() {
         book.intro = binding.etIntro.text.toString().trimExt()
     }
 
-    private fun readTxt(uri: Uri?) {
+    private fun importFile(uri: Uri?) {
         Log.e("uri:$uri")
         launchIo {
-
+            var probeFile: File? = null
             try {
-                Log.e("readBookInfo")
-                val book = readBookInfo(uri!!)
-                waitUserConfirm(book.book)
-                BookUseCase.cleanDirtyData()
-                bookDao.insertBook(listOf(book.book))
-                val readingRecord = readingRecordDao.getReadingRecordSync(book.book.title)
-                Log.i("保存阅读记录：$readingRecord $book")
-                if (readingRecord == null) {
-                    readingRecordDao.insertReadingRecord(ReadingRecord(book.book.title, book.book.id))
+                if (uri == null) {
+                    throw IllegalArgumentException("未选择文件")
                 }
-                //删除旧章节信息
-                chapterDao.deleteChapterByBookId(book.book.id)
-                //保存章节信息
-                val chapterList = mutableListOf<Chapter>()
-                //单章最大字数
-                val CHAPTER_CONTENT_MAX_LENGTH = 70000
-                setStatus("解析章节信息……")
-                contentResolver.openInputStream(uri).use {
-                    val reader = BufferedReader(InputStreamReader(it, book.charset))
-                    binding.progressBar.max = it?.available() ?: 0
-                    val chapterContent = StringBuilder()
-                    var line: String? = reader.readLine()
-                    var chapterName: String? = null
-                    while (line != null) {
-                        binding.progressBar.progress += line.length * 2
-                        if (line.isBlank()) {
-                            line = reader.readLine()
-                            continue
-                        }
-
-                        line = line.trimExt()
-                        val lastChapterName = chapterName
-                        val matchName = match(line, chapterNamePattern, 0, book.tocRule)
-
-                        if (matchName.isNullOrBlank()) {
-                            if (line.isNotBlank()) {
-                                chapterContent.append(line)
-                                chapterContent.append("\n")
-                            }
-                        } else {
-                            chapterName = matchName
-                        }
-                        //章节内容不为空 并且匹配到章节名或者章节字数超过限制
-                        if (!matchName.isNullOrBlank() || chapterContent.length > CHAPTER_CONTENT_MAX_LENGTH) {
-                            if (!lastChapterName.isNullOrBlank() || chapterContent.isNotBlank()) {
-                                val chapterContentStr = if (chapterContent.isBlank()) lastChapterName else chapterContent.toString()
-                                createChapter(book, chapterList, lastChapterName, chapterContentStr)
-                            }
-
-                            chapterContent.clear()
-                        }
-                        line = reader.readLine()
-                    }
-                    if (chapterContent.isNotBlank()) {
-                        createChapter(book, chapterList, chapterName, chapterContent.toString())
-                    }
+                val displayName = resolveDisplayName(uri)
+                val mimeType = contentResolver.getType(uri)
+                val header = peekHeader(uri)
+                val maybeZip = LocalBookFormat.isZipMagic(header)
+                val hintedEpub = LocalBookFormat.isEpubHint(displayName, mimeType)
+                if (maybeZip || hintedEpub) {
+                    probeFile = copyUriToCache(uri, if (hintedEpub) ".epub" else ".bin")
                 }
-                Log.e("章节读取完成")
-                setStatus("章节解析完成，更新书籍信息……")
-                book.book.chapterList = chapterList
-                chapterDao.insertChapter(chapterList)
-                chapterDao.markChaptersAsLoadedByBookId(book.book.id)
-                setStatus("小说导入成功")
-                withMain {
-                    //导入小说创建成功
-                    //
-                    Log.e("小说导入成功")
-                    startActivity<BookReaderActivity>(BOOK_ID to book.book.id)
-                    toast("小说导入成功")
-                    finish()
+                val isEpub = LocalBookFormat.isEpub(displayName, mimeType, header, probeFile)
+                if (isEpub) {
+                    importEpub(uri, displayName, probeFile ?: copyUriToCache(uri, ".epub"))
+                } else {
+                    readTxt(uri)
                 }
+            } catch (e: EpubParseException) {
+                Log.e("EPUB导入失败", e)
+                val message = e.message?.ifBlank { null } ?: EpubParser.CORRUPT_MESSAGE
+                setStatus(message)
+                toast(message)
+                withMain { finish() }
             } catch (e: Throwable) {
                 Log.e("小说导入失败", e)
                 toast("小说导入失败")
                 withMain {
                     finish()
                 }
+            } finally {
+                probeFile?.delete()
             }
-
         }
+    }
+
+    private suspend fun importEpub(uri: Uri, displayName: String, epubFile: File) {
+        setStatus("解析 EPUB……")
+        val fallbackTitle = displayName
+            .substringAfterLast('/')
+            .substringBeforeLast('.')
+            .ifBlank { "未命名" }
+        val parsed = EpubParser.parse(epubFile, fallbackTitle)
+        val book = Book().apply {
+            bookSourceId = BookSource.fileImportBookSource.id
+            url = uri.toString()
+            title = parsed.title
+            author = parsed.author.ifBlank { "佚名" }
+            intro = parsed.description
+            cover = saveCover(parsed.coverBytes, parsed.coverMediaType, uri.toString())
+        }
+        waitUserConfirm(book)
+        BookUseCase.cleanDirtyData()
+        bookDao.insertBook(listOf(book))
+        val readingRecord = readingRecordDao.getReadingRecordSync(book.title)
+        Log.i("保存阅读记录：$readingRecord $book")
+        if (readingRecord == null) {
+            readingRecordDao.insertReadingRecord(ReadingRecord(book.title, book.id))
+        }
+        chapterDao.deleteChapterByBookId(book.id)
+        setStatus("解析章节信息……")
+        val chapterList = mutableListOf<Chapter>()
+        parsed.chapters.forEachIndexed { index, parsedChapter ->
+            val chapter = Chapter()
+            chapter.url = "${book.url}_$index"
+            chapter.bookId = book.id
+            chapter.title = parsedChapter.title.ifBlank { "第${index + 1}章" }.trimExt()
+            chapter.index = index
+            chapterList.add(chapter)
+            contentDao.insert(
+                ChapterContent(
+                    chapter.bookId,
+                    chapter.url,
+                    parsedChapter.content.ifBlank { chapter.title!! }
+                )
+            )
+        }
+        Log.e("章节读取完成")
+        setStatus("章节解析完成，更新书籍信息……")
+        book.chapterList = chapterList
+        chapterDao.insertChapter(chapterList)
+        chapterDao.markChaptersAsLoadedByBookId(book.id)
+        setStatus("小说导入成功")
+        withMain {
+            Log.e("小说导入成功")
+            startActivity<BookReaderActivity>(BOOK_ID to book.id)
+            toast("小说导入成功")
+            finish()
+        }
+    }
+
+    private suspend fun readTxt(uri: Uri) {
+        Log.e("readBookInfo")
+        val book = readBookInfo(uri)
+        waitUserConfirm(book.book)
+        BookUseCase.cleanDirtyData()
+        bookDao.insertBook(listOf(book.book))
+        val readingRecord = readingRecordDao.getReadingRecordSync(book.book.title)
+        Log.i("保存阅读记录：$readingRecord $book")
+        if (readingRecord == null) {
+            readingRecordDao.insertReadingRecord(ReadingRecord(book.book.title, book.book.id))
+        }
+        //删除旧章节信息
+        chapterDao.deleteChapterByBookId(book.book.id)
+        //保存章节信息
+        val chapterList = mutableListOf<Chapter>()
+        //单章最大字数
+        val CHAPTER_CONTENT_MAX_LENGTH = 70000
+        setStatus("解析章节信息……")
+        contentResolver.openInputStream(uri).use {
+            val reader = BufferedReader(InputStreamReader(it, book.charset))
+            binding.progressBar.max = it?.available() ?: 0
+            val chapterContent = StringBuilder()
+            var line: String? = reader.readLine()
+            var chapterName: String? = null
+            while (line != null) {
+                binding.progressBar.progress += line.length * 2
+                if (line.isBlank()) {
+                    line = reader.readLine()
+                    continue
+                }
+
+                line = line.trimExt()
+                val lastChapterName = chapterName
+                val matchName = match(line, chapterNamePattern, 0, book.tocRule)
+
+                if (matchName.isNullOrBlank()) {
+                    if (line.isNotBlank()) {
+                        chapterContent.append(line)
+                        chapterContent.append("\n")
+                    }
+                } else {
+                    chapterName = matchName
+                }
+                //章节内容不为空 并且匹配到章节名或者章节字数超过限制
+                if (!matchName.isNullOrBlank() || chapterContent.length > CHAPTER_CONTENT_MAX_LENGTH) {
+                    if (!lastChapterName.isNullOrBlank() || chapterContent.isNotBlank()) {
+                        val chapterContentStr = if (chapterContent.isBlank()) lastChapterName else chapterContent.toString()
+                        createChapter(book, chapterList, lastChapterName, chapterContentStr)
+                    }
+
+                    chapterContent.clear()
+                }
+                line = reader.readLine()
+            }
+            if (chapterContent.isNotBlank()) {
+                createChapter(book, chapterList, chapterName, chapterContent.toString())
+            }
+        }
+        Log.e("章节读取完成")
+        setStatus("章节解析完成，更新书籍信息……")
+        book.book.chapterList = chapterList
+        chapterDao.insertChapter(chapterList)
+        chapterDao.markChaptersAsLoadedByBookId(book.book.id)
+        setStatus("小说导入成功")
+        withMain {
+            //导入小说创建成功
+            //
+            Log.e("小说导入成功")
+            startActivity<BookReaderActivity>(BOOK_ID to book.book.id)
+            toast("小说导入成功")
+            finish()
+        }
+    }
+
+    private fun resolveDisplayName(uri: Uri): String {
+        contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+            val index = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+            if (index >= 0 && cursor.moveToFirst()) {
+                cursor.getString(index)?.takeIf { it.isNotBlank() }?.let { return it }
+            }
+        }
+        return uri.lastPathSegment?.substringAfterLast('/')?.takeIf { it.isNotBlank() } ?: "import"
+    }
+
+    private fun peekHeader(uri: Uri): ByteArray {
+        contentResolver.openInputStream(uri)?.use { input ->
+            val buf = ByteArray(8)
+            val n = input.read(buf)
+            return if (n <= 0) ByteArray(0) else buf.copyOf(n)
+        }
+        return ByteArray(0)
+    }
+
+    private fun copyUriToCache(uri: Uri, suffix: String): File {
+        val file = File(cacheDir, "import_${System.currentTimeMillis()}$suffix")
+        contentResolver.openInputStream(uri)?.use { input ->
+            file.outputStream().use { output -> input.copyTo(output) }
+        } ?: throw EpubParseException(EpubParser.CORRUPT_MESSAGE)
+        return file
+    }
+
+    private fun saveCover(bytes: ByteArray?, mediaType: String?, bookUrl: String): String? {
+        if (bytes == null || bytes.isEmpty()) return null
+        val ext = when {
+            mediaType?.contains("png") == true -> "png"
+            mediaType?.contains("gif") == true -> "gif"
+            mediaType?.contains("webp") == true -> "webp"
+            mediaType?.contains("svg") == true -> "svg"
+            else -> "jpg"
+        }
+        val dir = File(filesDir, "covers").apply { mkdirs() }
+        val file = File(dir, "${bookUrl.hashCode().toUInt()}.$ext")
+        file.writeBytes(bytes)
+        return file.absolutePath
     }
 
     private suspend fun createChapter(
