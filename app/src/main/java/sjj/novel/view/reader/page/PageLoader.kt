@@ -7,6 +7,7 @@ import android.graphics.Paint
 import android.graphics.PointF
 import android.graphics.RectF
 import android.graphics.Typeface
+import android.graphics.drawable.ColorDrawable
 import android.text.TextPaint
 import androidx.core.graphics.withClip
 import androidx.lifecycle.ViewModel
@@ -134,6 +135,9 @@ abstract class PageLoader : ViewModel() {
 
     //当前页面的背景
     private var mBackground: BgDrawable? = null
+
+    // 当前阅读样式 id，用来在纯白主题下关掉调试界栏线
+    private var mPageStyleId: String? = null
 
     /**
      * 获取当前章节的章节位置
@@ -305,7 +309,13 @@ abstract class PageLoader : ViewModel() {
     fun setPageStyle(pageStyle: PageStyle, selectedColorTest: Boolean = false) {
 //        Log.i("设置页面样式:$pageStyle")
         // 设置当前颜色样式
-        mBackground = BgDrawable(pageStyle.getBackground(mPageView!!.context, 0, 0))
+        mPageStyleId = pageStyle.id
+        val background = if (EinkWhiteReaderStyle.shouldForceSolidWhiteBackground(pageStyle.id)) {
+            ColorDrawable(EinkWhiteReaderStyle.BACKGROUND_COLOR)
+        } else {
+            pageStyle.getBackground(mPageView!!.context, 0, 0)
+        }
+        mBackground = BgDrawable(background)
 
         mTipPaint!!.setColor(pageStyle.getLabelColor(mPageView!!.context))
         mTitlePaint!!.setColor(pageStyle.getChapterTitleColor(mPageView!!.context))
@@ -622,9 +632,13 @@ abstract class PageLoader : ViewModel() {
         }
     }
 
+    private fun shouldDrawDebugLayoutGuides(): Boolean {
+        return EinkWhiteReaderStyle.shouldDrawDebugLayoutGuides(BuildConfig.DEBUG, mPageStyleId)
+    }
+
     private fun drawContent(bitmap: Bitmap) {
         val canvas = Canvas(bitmap)
-        if (BuildConfig.DEBUG) {
+        if (shouldDrawDebugLayoutGuides()) {
             canvas.drawLine(mDisplayParams.contentLeft, 0f, mDisplayParams.contentLeft, mDisplayParams.height.toFloat(), mTitlePaint!!)
             canvas.drawLine(mDisplayParams.contentRight, 0f, mDisplayParams.contentRight, mDisplayParams.height.toFloat(), mTitlePaint!!)
 
@@ -718,7 +732,7 @@ abstract class PageLoader : ViewModel() {
                             val y = line.clusterLeft[ci] + (if (line.isTitle) titleBase else textBase)
                             canvas.drawText(line.txt, s, e, x, y, paint)
 
-                            if (BuildConfig.DEBUG) {
+                            if (shouldDrawDebugLayoutGuides()) {
                                 canvas.drawLine(line.left, 0f, line.left, mDisplayParams.height.toFloat(), mTitlePaint!!)
                                 canvas.drawLine(line.right, 0f, line.right, mDisplayParams.height.toFloat(), mTitlePaint!!)
                             }
@@ -726,7 +740,7 @@ abstract class PageLoader : ViewModel() {
                             val y = line.top + (if (line.isTitle) titleBase else textBase)
                             canvas.drawText(line.txt, s, e, line.clusterLeft[ci], y, paint)
 
-                            if (BuildConfig.DEBUG) {
+                            if (shouldDrawDebugLayoutGuides()) {
                                 canvas.drawLine(0f, line.top, mDisplayParams.width.toFloat(), line.top, mTitlePaint!!)
                                 canvas.drawLine(0f, line.bottom, mDisplayParams.width.toFloat(), line.bottom, mTitlePaint!!)
                             }
