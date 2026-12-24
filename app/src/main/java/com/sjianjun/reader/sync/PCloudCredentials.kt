@@ -1,9 +1,11 @@
 package com.sjianjun.reader.sync
 
+import android.content.Context
 import android.content.SharedPreferences
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
 import com.sjianjun.reader.App
+import sjj.alog.Log
 
 /**
  * pCloud 同步的帳號設定，存在 EncryptedSharedPreferences（Android Keystore 加密）。
@@ -26,16 +28,23 @@ object PCloudCredentials {
     }
 
     private val prefs: SharedPreferences by lazy {
-        val masterKey = MasterKey.Builder(App.app)
-            .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
-            .build()
-        EncryptedSharedPreferences.create(
-            App.app,
-            PREFS_NAME,
-            masterKey,
-            EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
-            EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
-        )
+        // EncryptedSharedPreferences is supported from API 23, but some API 27 Keystore
+        // implementations fail MasterKey setup. Fall back so settings can still open.
+        runCatching {
+            val masterKey = MasterKey.Builder(App.app)
+                .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
+                .build()
+            EncryptedSharedPreferences.create(
+                App.app,
+                PREFS_NAME,
+                masterKey,
+                EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
+                EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
+            )
+        }.getOrElse { error ->
+            Log.e("EncryptedSharedPreferences unavailable, using private prefs fallback", error)
+            App.app.getSharedPreferences("${PREFS_NAME}_fallback", Context.MODE_PRIVATE)
+        }
     }
 
     var email: String?

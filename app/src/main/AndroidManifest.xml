@@ -2,6 +2,9 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
+    <!-- Prebuilt fastscroller AAR still declares minSdk 28; the library itself is API-safe below that. -->
+    <uses-sdk tools:overrideLibrary="sjj.novel.view.scroller" />
+
     <uses-permission android:name="android.permission.INTERNET" />
     <!--  外置数据库需要  -->
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" />

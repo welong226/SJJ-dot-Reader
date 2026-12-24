@@ -72,7 +72,9 @@ class ChapterListFragment : BaseFragment() {
             addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
             setDimAmount(0.6f)
             setBackgroundDrawable(ColorDrawable(ContextCompat.getColor(requireContext(), R.color.dn_background)))
-            setDecorFitsSystemWindows(false)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                setDecorFitsSystemWindows(false)
+            }
             WindowInsetsControllerCompat(this, decorView).isAppearanceLightNavigationBars = true
         }
         dialog.setCanceledOnTouchOutside(true)
