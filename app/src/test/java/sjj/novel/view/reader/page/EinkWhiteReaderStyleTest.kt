@@ -79,4 +79,76 @@ class EinkWhiteReaderStyleTest {
         )
         assertEquals(listOf("only", EinkWhiteReaderStyle.ID), migrated)
     }
+
+    @Test
+    fun `pure white theme hides debug layout guides in both debug and release`() {
+        assertFalse(
+            EinkWhiteReaderStyle.shouldDrawDebugLayoutGuides(
+                isDebugBuild = true,
+                styleId = EinkWhiteReaderStyle.ID,
+            )
+        )
+        assertFalse(
+            EinkWhiteReaderStyle.shouldDrawDebugLayoutGuides(
+                isDebugBuild = false,
+                styleId = EinkWhiteReaderStyle.ID,
+            )
+        )
+        assertTrue(
+            EinkWhiteReaderStyle.shouldDrawDebugLayoutGuides(
+                isDebugBuild = true,
+                styleId = "builtin_day",
+            )
+        )
+        assertFalse(
+            EinkWhiteReaderStyle.shouldDrawDebugLayoutGuides(
+                isDebugBuild = false,
+                styleId = "builtin_day",
+            )
+        )
+        assertTrue(EinkWhiteReaderStyle.shouldForceSolidWhiteBackground(EinkWhiteReaderStyle.ID))
+        assertFalse(EinkWhiteReaderStyle.shouldForceSolidWhiteBackground("other"))
+        assertFalse(EinkWhiteReaderStyle.shouldForceSolidWhiteBackground(null))
+    }
+
+    @Test
+    fun `ensureClean inserts the white style and strips leftover texture`() {
+        val paper = CustomPageStyleInfo().apply {
+            id = "day"
+            backgroundResName = "ic_reader_style1_bg"
+        }
+        val dirtyWhite = CustomPageStyleInfo().apply {
+            id = EinkWhiteReaderStyle.ID
+            backgroundColor = 0xFFF5F0E6.toInt()
+            backgroundImage = "/sdcard/paper.png"
+            backgroundResName = "ic_reader_style8_bg"
+        }
+        val cleaned = EinkWhiteReaderStyle.ensureClean(listOf(paper, dirtyWhite))
+        assertEquals(2, cleaned.size)
+        assertEquals("ic_reader_style1_bg", cleaned[0].backgroundResName)
+        assertEquals(EinkWhiteReaderStyle.ID, cleaned[1].id)
+        assertEquals(EinkWhiteReaderStyle.BACKGROUND_COLOR, cleaned[1].backgroundColor)
+        assertEquals("", cleaned[1].backgroundImage)
+        assertEquals("", cleaned[1].backgroundResName)
+        assertTrue(EinkWhiteReaderStyle.isSolidWhiteSwatch(cleaned[1]))
+    }
+
+    @Test
+    fun `ensureClean is a no-op when the white style is already clean`() {
+        val white = EinkWhiteReaderStyle.createInfo()
+        val original = listOf(white)
+        val cleaned = EinkWhiteReaderStyle.ensureClean(original)
+        assertSame(original, cleaned)
+        assertEquals("", white.backgroundImage)
+        assertEquals("", white.backgroundResName)
+    }
+
+    @Test
+    fun `createInfo has no background image or texture resource`() {
+        val info = EinkWhiteReaderStyle.createInfo()
+        assertEquals("", info.backgroundImage)
+        assertEquals("", info.backgroundResName)
+        assertEquals(EinkWhiteReaderStyle.BACKGROUND_COLOR, info.backgroundColor)
+        assertTrue(EinkWhiteReaderStyle.isEinkWhite(info.id))
+    }
 }

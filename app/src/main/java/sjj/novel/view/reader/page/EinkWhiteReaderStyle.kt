@@ -2,7 +2,8 @@ package sjj.novel.view.reader.page
 
 /**
  * Pure-white e-ink reader style: solid #FFFFFF, no paper texture,
- * crisp black body text, and high-contrast header/footer labels.
+ * no column/grid/border lines, crisp black body text, and
+ * high-contrast header/footer labels.
  *
  * Colors are integer ARGB values so list merge/swatch checks can run
  * without Android framework color parsing.
@@ -44,6 +45,43 @@ object EinkWhiteReaderStyle {
         return insertIfMissing(infos, idOf = { it.id }, create = { createInfo() })
     }
 
+    /**
+     * Insert the white style if missing, and strip any texture / off-white
+     * fill that may have been saved on that builtin id.
+     */
+    fun ensureClean(infos: List<CustomPageStyleInfo>): List<CustomPageStyleInfo> {
+        val present = ensurePresent(infos)
+        var changed = present !== infos
+        val result = present.toMutableList()
+        for (info in result) {
+            if (stripBackgroundTexture(info)) {
+                changed = true
+            }
+        }
+        return if (changed) result else infos
+    }
+
+    /** @return true if [info] was an e-ink white style that needed cleaning. */
+    fun stripBackgroundTexture(info: CustomPageStyleInfo): Boolean {
+        if (info.id != ID) {
+            return false
+        }
+        var changed = false
+        if (info.backgroundColor != BACKGROUND_COLOR) {
+            info.backgroundColor = BACKGROUND_COLOR
+            changed = true
+        }
+        if (info.backgroundImage.isNotEmpty()) {
+            info.backgroundImage = ""
+            changed = true
+        }
+        if (info.backgroundResName.isNotBlank()) {
+            info.backgroundResName = ""
+            changed = true
+        }
+        return changed
+    }
+
     fun <T> insertIfMissing(
         items: List<T>,
         idOf: (T) -> String,
@@ -56,6 +94,27 @@ object EinkWhiteReaderStyle {
         val insertAt = minOf(2, result.size)
         result.add(insertAt, create())
         return result
+    }
+
+    fun isEinkWhite(styleId: String?): Boolean {
+        return styleId == ID
+    }
+
+    /**
+     * Debug layout guides (content-box borders and per-line/column rules)
+     * are drawn with no user setting. Pure white e-ink pages must stay
+     * unlined even in debug builds.
+     */
+    fun shouldDrawDebugLayoutGuides(isDebugBuild: Boolean, styleId: String?): Boolean {
+        return isDebugBuild && !isEinkWhite(styleId)
+    }
+
+    /**
+     * The e-ink white page is a solid #FFFFFF fill: ignore any leftover
+     * texture path or resource name on that style id.
+     */
+    fun shouldForceSolidWhiteBackground(styleId: String?): Boolean {
+        return isEinkWhite(styleId)
     }
 
     fun isSolidWhiteSwatch(info: CustomPageStyleInfo): Boolean {

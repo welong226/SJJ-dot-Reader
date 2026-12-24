@@ -254,7 +254,7 @@ abstract class PageStyle(val id: String) {
             if (infos.isEmpty()) {
                 return
             }
-            val migrated = EinkWhiteReaderStyle.ensurePresent(infos)
+            val migrated = EinkWhiteReaderStyle.ensureClean(infos)
             if (migrated !== infos) {
                 globalConfig.customPageStyleInfoList.setValue(migrated)
             }

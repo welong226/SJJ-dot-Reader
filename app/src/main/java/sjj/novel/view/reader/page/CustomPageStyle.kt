@@ -2,12 +2,10 @@ package sjj.novel.view.reader.page
 
 import android.content.Context
 import android.graphics.BitmapFactory
-import android.graphics.Color
 import android.graphics.Shader
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.Drawable
-import androidx.core.graphics.toColorInt
 import com.sjianjun.reader.utils.hex
 import sjj.alog.Log
 import java.lang.ref.WeakReference
@@ -15,11 +13,11 @@ import java.util.UUID
 
 class CustomPageStyleInfo {
     var id: String = UUID.randomUUID().toString().replace("-", "")
-    var labelColor: Int = Color.BLACK
-    var chapterTitleColor: Int = Color.BLACK
-    var chapterContentColor: Int = Color.BLACK
-    var backgroundColor: Int = Color.WHITE
-    var selectedColor: Int = "#0F9D58".toColorInt()
+    var labelColor: Int = 0xFF000000.toInt()
+    var chapterTitleColor: Int = 0xFF000000.toInt()
+    var chapterContentColor: Int = 0xFF000000.toInt()
+    var backgroundColor: Int = 0xFFFFFFFF.toInt()
+    var selectedColor: Int = 0xFF0F9D58.toInt()
     var backgroundImage: String = ""
     var backgroundResName: String = "" // 资源id 名称
     var isDark: Boolean = false
@@ -44,6 +42,9 @@ class CustomPageStyle(val info: CustomPageStyleInfo) : PageStyle(info.id) {
     }
 
     override fun getBackgroundSync(context: Context, width: Int, height: Int): Drawable? {
+        if (EinkWhiteReaderStyle.shouldForceSolidWhiteBackground(id)) {
+            return ColorDrawable(EinkWhiteReaderStyle.BACKGROUND_COLOR)
+        }
         val drawable = super.getBackgroundSync(context, width, height)
         if (drawable != null) {
             return drawable
@@ -55,6 +56,9 @@ class CustomPageStyle(val info: CustomPageStyleInfo) : PageStyle(info.id) {
     }
 
     override fun getBackground(context: Context, width: Int, height: Int): Drawable {
+        if (EinkWhiteReaderStyle.shouldForceSolidWhiteBackground(id)) {
+            return ColorDrawable(EinkWhiteReaderStyle.BACKGROUND_COLOR)
+        }
         if (info.backgroundImage.isNotEmpty()) {
             val key = key(width, height)
             var bitmap = cache.get(key)?.get()
