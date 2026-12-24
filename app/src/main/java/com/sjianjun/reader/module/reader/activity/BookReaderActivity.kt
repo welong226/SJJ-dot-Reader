@@ -6,7 +6,6 @@ import com.sjianjun.reader.module.main.MainActivity
 import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.graphics.Color
-import android.graphics.Typeface
 import android.os.Build
 import android.os.Bundle
 import android.view.KeyEvent
@@ -18,7 +17,6 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
-import androidx.core.content.res.ResourcesCompat
 import androidx.core.view.GravityCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
@@ -32,6 +30,9 @@ import com.sjianjun.reader.BaseActivity
 import com.sjianjun.reader.R
 import com.sjianjun.reader.SHOW_TTS_CARD
 import com.sjianjun.reader.bean.Chapter
+import com.sjianjun.reader.bean.FontInfo
+import com.sjianjun.reader.module.reader.font.ReaderTypefaceLoader
+import com.sjianjun.reader.module.reader.font.isCustomFont
 import com.sjianjun.reader.databinding.ActivityBookReaderBinding
 import com.sjianjun.reader.event.EventBus
 import com.sjianjun.reader.event.EventKey
@@ -66,7 +67,6 @@ import sjj.novel.view.reader.page.PageMode
 import sjj.novel.view.reader.page.PageStyle
 import sjj.novel.view.reader.page.PageView
 import sjj.novel.view.reader.page.TxtChapter
-import java.io.File
 import kotlin.math.max
 import kotlin.math.min
 
@@ -448,17 +448,7 @@ class BookReaderActivity : BaseActivity() {
         }
 
         globalConfig.readerFontFamily.observe(this) {
-            if (it.isAsset) {
-                if (it.resId == 0) {
-                    mPageLoader?.setTypeface(null)
-                } else {
-                    val typeface = ResourcesCompat.getFont(this, it.resId)
-                    mPageLoader?.setTypeface(typeface)
-                }
-            } else {
-                val typeface = Typeface.createFromFile(File(it.path!!))
-                mPageLoader?.setTypeface(typeface)
-            }
+            applyReaderFont(it)
         }
 
         globalConfig.readerJianFanMode.observe(this) {
@@ -969,6 +959,19 @@ class BookReaderActivity : BaseActivity() {
             percent.coerceIn(1, 255) / 255f
         }
         window.attributes = attrs
+    }
+
+    private fun applyReaderFont(fontInfo: FontInfo?) {
+        try {
+            mPageLoader?.setTypeface(ReaderTypefaceLoader.resolve(this, fontInfo))
+        } catch (e: Exception) {
+            toast("无法加载字体：${e.message ?: "未知错误"}")
+            if (fontInfo?.isCustomFont() == true) {
+                globalConfig.readerFontFamily.postValue(FontInfo.DEFAULT)
+            } else {
+                mPageLoader?.setTypeface(null)
+            }
+        }
     }
 
 }

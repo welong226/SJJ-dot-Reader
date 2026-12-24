@@ -512,10 +512,27 @@
                 android:layout_marginEnd="16dp"
                 android:orientation="horizontal"
                 app:layoutManager="androidx.recyclerview.widget.LinearLayoutManager"
-                app:layout_constraintEnd_toStartOf="@+id/font_import"
+                app:layout_constraintEnd_toStartOf="@+id/font_manage"
                 app:layout_constraintStart_toEndOf="@id/barrier2"
                 app:layout_constraintTop_toBottomOf="@+id/letter_spacing_decrease"
                 tools:listitem="@layout/item_font" />
+
+            <com.coorchice.library.SuperTextView
+                android:id="@+id/font_manage"
+                android:layout_width="45dp"
+                android:layout_height="28dp"
+                android:layout_marginEnd="6dp"
+                android:gravity="center"
+                android:text="管理"
+                android:textColor="@color/dn_text_color_black"
+                android:textSize="16dp"
+                app:layout_constraintBottom_toBottomOf="@+id/font_list"
+                app:layout_constraintEnd_toStartOf="@+id/font_import"
+                app:layout_constraintTop_toTopOf="@+id/font_list"
+                app:stv_corner="5dp"
+                app:stv_solid="@color/dn_background_dialog"
+                app:stv_stroke_color="@color/dn_color_primary"
+                app:stv_stroke_width="1dp" />
 
             <com.coorchice.library.SuperTextView
                 android:id="@+id/font_import"

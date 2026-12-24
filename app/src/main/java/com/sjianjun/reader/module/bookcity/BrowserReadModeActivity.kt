@@ -3,7 +3,6 @@ package com.sjianjun.reader.module.bookcity
 import android.content.Context
 import android.content.pm.ActivityInfo
 import android.graphics.Color
-import android.graphics.Typeface
 import android.os.Bundle
 import android.util.LruCache
 import android.view.KeyEvent
@@ -14,7 +13,6 @@ import android.webkit.WebView
 import android.widget.Toast
 import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
-import androidx.core.content.res.ResourcesCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.isVisible
@@ -26,6 +24,9 @@ import com.sjianjun.reader.URL
 import com.sjianjun.reader.module.browser.BrowserRequest
 import com.sjianjun.reader.bean.Book
 import com.sjianjun.reader.bean.Chapter
+import com.sjianjun.reader.bean.FontInfo
+import com.sjianjun.reader.module.reader.font.ReaderTypefaceLoader
+import com.sjianjun.reader.module.reader.font.isCustomFont
 import com.sjianjun.reader.databinding.ActivityBrowserReadModeBinding
 import com.sjianjun.reader.event.EventBus
 import com.sjianjun.reader.event.EventKey
@@ -480,17 +481,7 @@ class BrowserReadModeActivity : BaseActivity() {
             pageLoader.setFullWidthConvert(it)
         }
         globalConfig.readerFontFamily.observe(this) {
-            if (it.isAsset) {
-                if (it.resId == 0) {
-                    pageLoader.setTypeface(null)
-                } else {
-                    val typeface = ResourcesCompat.getFont(this, it.resId)
-                    pageLoader.setTypeface(typeface)
-                }
-            } else {
-                val typeface = Typeface.createFromFile(File(it.path!!))
-                pageLoader.setTypeface(typeface)
-            }
+            applyReaderFont(it)
         }
         // 净化替换规则变更（阅读模式开关）
         observe<String>(EventKey.REPLACEMENT_RULES_CHANGED) {
@@ -977,6 +968,19 @@ class BrowserReadModeActivity : BaseActivity() {
         override fun onPageFinished(webView: WebView?, url: String?) {
             super.onPageFinished(webView, url)
             binding.forward.isEnabled = webView?.canGoForward() == true
+        }
+    }
+
+    private fun applyReaderFont(fontInfo: FontInfo?) {
+        try {
+            pageLoader.setTypeface(ReaderTypefaceLoader.resolve(this, fontInfo))
+        } catch (e: Exception) {
+            toast("无法加载字体：${e.message ?: "未知错误"}")
+            if (fontInfo?.isCustomFont() == true) {
+                globalConfig.readerFontFamily.postValue(FontInfo.DEFAULT)
+            } else {
+                pageLoader.setTypeface(null)
+            }
         }
     }
 

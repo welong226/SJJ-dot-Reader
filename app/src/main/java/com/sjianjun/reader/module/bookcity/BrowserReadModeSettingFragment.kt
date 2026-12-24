@@ -1,12 +1,12 @@
 package com.sjianjun.reader.module.bookcity
 
 import android.annotation.SuppressLint
-import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.core.graphics.drawable.toDrawable
 import androidx.core.view.ViewCompat
@@ -26,6 +26,12 @@ import com.sjianjun.reader.event.EventBus
 import com.sjianjun.reader.event.EventKey
 import com.sjianjun.reader.module.bookcity.BrowserReadModeActivity.Companion.curChapterData
 import com.sjianjun.reader.module.reader.BookReaderSettingFragment
+import com.sjianjun.reader.module.reader.font.FontImportHelper
+import com.sjianjun.reader.module.reader.font.FontManageDialogs
+import com.sjianjun.reader.module.reader.font.FontNames
+import com.sjianjun.reader.module.reader.font.isCustomFont
+import com.sjianjun.reader.module.reader.font.sameSelection
+import com.sjianjun.reader.module.reader.font.selectionAfterDeleting
 import com.sjianjun.reader.module.reader.CustomPageStyleFragment
 import com.sjianjun.reader.module.reader.DefaultPageStyleListFragment
 import com.sjianjun.reader.tts.TtsPlaybackController
@@ -41,14 +47,15 @@ import com.sjianjun.reader.utils.dp2Px
 import com.sjianjun.reader.utils.setTextColorRes
 import com.sjianjun.reader.utils.toast
 import com.sjianjun.reader.view.click
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import sjj.alog.Log
 import sjj.novel.view.reader.page.CustomPageStyle
 import sjj.novel.view.reader.page.PageLoader
 import sjj.novel.view.reader.page.PageMode
 import sjj.novel.view.reader.page.PageStyle
-import java.io.File
 import kotlin.math.roundToInt
 
 class BrowserReadModeSettingFragment : BaseFragment() {
@@ -80,6 +87,7 @@ class BrowserReadModeSettingFragment : BaseFragment() {
             binding?.settingSample?.isVisible = true
             binding?.settingDetail?.isVisible = false
             refresh()
+            initFontListData()
         }
     }
 
@@ -411,118 +419,122 @@ class BrowserReadModeSettingFragment : BaseFragment() {
     }
 
     private val fontAdapter = BookReaderSettingFragment.FontAdapter()
+    private var fontObserverRegistered = false
+    private val pickFontLauncher = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            showImportFontNameDialog(uri)
+        }
+    }
 
     private fun initFontList() {
         val b = binding ?: return
         initFontListData()
         b.fontList.adapter = fontAdapter
         b.fontImport.click { pickFontFile() }
+        b.fontManage.click { showManageImportedFonts() }
     }
 
     @SuppressLint("NotifyDataSetChanged")
     private fun initFontListData() {
-        globalConfig.readerFontFamily.observe(viewLifecycleOwner) { fontAdapter.notifyDataSetChanged() }
+        if (!fontObserverRegistered) {
+            fontObserverRegistered = true
+            globalConfig.readerFontFamily.observe(viewLifecycleOwner) { fontAdapter.notifyDataSetChanged() }
+        }
         fontAdapter.onLongClickListener = { fontInfo ->
-            if (!fontInfo.isAsset) {
-                MaterialAlertDialogBuilder(requireContext())
-                    .setTitle("删除字体")
-                    .setMessage("确定删除字体\"${fontInfo.name}\"吗？")
-                    .setPositiveButton("删除") { _, _ ->
-                        val file = File(fontInfo.path!!)
-                        if (file.exists()) {
-                            file.delete()
-                            initFontListData()
-                            if (globalConfig.readerFontFamily.value == fontInfo) {
-                                globalConfig.readerFontFamily.postValue(FontInfo.DEFAULT)
-                            }
-                        } else {
-                            toast("字体文件不存在，无法删除:${fontInfo.name}")
-                        }
-                    }
-                    .setNegativeButton(android.R.string.cancel, null)
-                    .show()
-            } else {
-                toast("内置字体无法删除:${fontInfo.name}")
-            }
+            showFontManageMenu(fontInfo)
         }
-        fontAdapter.data = mutableListOf(
-            FontInfo.DEFAULT,
-            FontInfo("楷体", resId = R.font.fangzhengkaiti, isAsset = true)
-        )
-        val fontFiles = File(requireContext().filesDir, "font").listFiles()
-        fontFiles?.forEach {
-            if (it.isFile) {
-                fontAdapter.data.add(FontInfo(it.nameWithoutExtension, it.path))
-            }
-        }
+        fontAdapter.data = FontImportHelper.listAllFonts(requireContext(), R.font.fangzhengkaiti)
         fontAdapter.notifyDataSetChanged()
     }
 
-    private val REQUEST_CODE_PICK_FONT = 10001
-
     private fun pickFontFile() {
-        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
-            addCategory(Intent.CATEGORY_OPENABLE)
-            type = "*/*"
-            putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("font/ttf", "font/otf", "application/x-font-ttf", "application/x-font-otf", "application/octet-stream"))
-        }
-        startActivityForResult(intent, REQUEST_CODE_PICK_FONT)
-    }
-
-    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
-        super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode == REQUEST_CODE_PICK_FONT && resultCode == android.app.Activity.RESULT_OK) {
-            data?.data?.let { uri -> showImportFontNameDialog(uri) }
-        }
+        pickFontLauncher.launch(
+            arrayOf(
+                "font/ttf",
+                "font/otf",
+                "font/ttc",
+                "application/x-font-ttf",
+                "application/x-font-otf",
+                "application/octet-stream",
+                "*/*",
+            )
+        )
     }
 
     private fun showImportFontNameDialog(uri: Uri) {
-        val defaultName = resolveFontSourceFileName(uri)
-        val editText = android.widget.EditText(requireContext()).apply {
-            setText(defaultName)
-            setSelection(text?.length ?: 0)
-            hint = "字体名称"
-            inputType = android.text.InputType.TYPE_CLASS_TEXT
+        val sourceFileName = FontImportHelper.resolveSourceFileName(requireContext(), uri)
+        FontManageDialogs.showImportNameDialog(
+            requireContext(),
+            FontNames.defaultDisplayName(sourceFileName),
+        ) { name ->
+            importFont(uri, name)
         }
-        MaterialAlertDialogBuilder(requireContext())
-            .setTitle("设置字体名称")
-            .setView(editText)
-            .setPositiveButton("导入") { _, _ ->
-                importFont(uri, editText.text?.toString())
-            }
-            .setNegativeButton(android.R.string.cancel, null)
-            .show()
-    }
-
-    private fun resolveFontSourceFileName(uri: Uri): String {
-        requireContext().contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
-            val idx = it.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
-            if (idx >= 0 && it.moveToFirst()) return it.getString(idx)
-        }
-        return uri.lastPathSegment?.substringAfterLast('/') ?: "font.ttf"
     }
 
     private fun importFont(uri: Uri, customFontName: String?) {
-        val fontName = customFontName?.trim()?.takeIf { it.isNotBlank() } ?: "自定义字体"
         lifecycleScope.launch {
             try {
-                val fontDir = File(requireContext().filesDir, "font")
-                if (!fontDir.exists()) fontDir.mkdirs()
-                val sourceName = resolveFontSourceFileName(uri)
-                val ext = sourceName.substringAfterLast(".", "ttf")
-                val destFile = File(fontDir, "$fontName.$ext")
-                requireContext().contentResolver.openInputStream(uri)?.use { input ->
-                    destFile.outputStream().use { output -> input.copyTo(output) }
+                val fontInfo = withContext(Dispatchers.IO) {
+                    FontImportHelper.importFont(requireContext(), uri, customFontName)
                 }
-                globalConfig.readerFontFamily.postValue(
-                    FontInfo(name = fontName, path = destFile.absolutePath, isAsset = false, resId = 0)
-                )
+                globalConfig.readerFontFamily.postValue(fontInfo)
                 initFontListData()
                 toast("字体导入成功")
             } catch (e: Exception) {
                 Log.e("字体导入失败", e)
-                toast("字体导入失败")
+                toast("导入字体失败:${e.message}")
             }
+        }
+    }
+
+    private fun showManageImportedFonts() {
+        val imported = fontAdapter.data.filter { it.isCustomFont() }
+        FontManageDialogs.showImportedFontPicker(requireContext(), imported) { fontInfo ->
+            showFontManageMenu(fontInfo)
+        }
+    }
+
+    private fun showFontManageMenu(fontInfo: FontInfo) {
+        FontManageDialogs.showManageMenu(
+            requireContext(),
+            fontInfo,
+            onRename = {
+                FontManageDialogs.showRenameDialog(requireContext(), fontInfo) { newName ->
+                    renameFont(fontInfo, newName)
+                }
+            },
+            onDelete = {
+                FontManageDialogs.showDeleteConfirm(requireContext(), fontInfo) {
+                    deleteFont(fontInfo)
+                }
+            },
+        )
+    }
+
+    private fun renameFont(fontInfo: FontInfo, newName: String) {
+        try {
+            val renamed = FontImportHelper.renameFont(requireContext(), fontInfo, newName)
+            if (globalConfig.readerFontFamily.value?.sameSelection(fontInfo) == true) {
+                globalConfig.readerFontFamily.postValue(renamed)
+            }
+            initFontListData()
+            toast("已重命名为:${renamed.name}")
+        } catch (e: Exception) {
+            toast("重命名失败:${e.message}")
+        }
+    }
+
+    private fun deleteFont(fontInfo: FontInfo) {
+        try {
+            FontImportHelper.deleteFont(requireContext(), fontInfo)
+            val next = selectionAfterDeleting(globalConfig.readerFontFamily.value, fontInfo.path)
+            if (next != null && next !== globalConfig.readerFontFamily.value) {
+                globalConfig.readerFontFamily.postValue(next)
+            }
+            initFontListData()
+            toast("已删除字体:${fontInfo.name}")
+        } catch (e: Exception) {
+            toast("删除失败:${e.message}")
         }
     }
 
