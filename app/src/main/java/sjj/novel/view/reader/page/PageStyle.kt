@@ -139,14 +139,7 @@ abstract class PageStyle(val id: String) {
                 isDark = true
                 isBuiltin = true
             })
-            infos.add(CustomPageStyleInfo().apply {
-                labelColor = "#66000000".color
-                chapterTitleColor = "#d9000000".color
-                chapterContentColor = chapterTitleColor
-                backgroundColor = "#ffffff".color
-                isDark = false
-                isBuiltin = true
-            })
+            infos.add(EinkWhiteReaderStyle.createInfo())
             infos.add(CustomPageStyleInfo().apply {
                 labelColor = "#BDBDBD".color
                 chapterTitleColor = "#BDBDBD".color
@@ -239,15 +232,31 @@ abstract class PageStyle(val id: String) {
             return infos
         }
 
+        private fun defaultBuiltinInfos(): List<CustomPageStyleInfo> {
+            val builtins = builtin()
+            return listOf(builtins[0], builtins[1], EinkWhiteReaderStyle.createInfo())
+        }
+
         private fun restoreBuiltinStyles() {
             val newStyles = mutableListOf<CustomPageStyleInfo>()
-            newStyles.addAll(builtin().subList(0, 2))
+            newStyles.addAll(defaultBuiltinInfos())
             val infos = globalConfig.customPageStyleInfoList.value
             newStyles.addAll(infos!!.filter { !it.isBuiltin })
             globalConfig.customPageStyleInfoList.setValue(newStyles)
             val info = newStyles.firstOrNull { it.id == globalConfig.readerPageStyle.value }
             if (info == null) {
                 globalConfig.readerPageStyle.setValue(defDay.id)
+            }
+        }
+
+        private fun migrateEinkWhiteStyle() {
+            val infos = globalConfig.customPageStyleInfoList.value ?: return
+            if (infos.isEmpty()) {
+                return
+            }
+            val migrated = EinkWhiteReaderStyle.ensurePresent(infos)
+            if (migrated !== infos) {
+                globalConfig.customPageStyleInfoList.setValue(migrated)
             }
         }
 
@@ -261,6 +270,8 @@ abstract class PageStyle(val id: String) {
             }
             if (globalConfig.customPageStyleInfoList.value.isNullOrEmpty()) {
                 restoreBuiltinStyles()
+            } else {
+                migrateEinkWhiteStyle()
             }
         }
 
