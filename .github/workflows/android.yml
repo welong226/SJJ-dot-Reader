@@ -58,6 +58,14 @@ jobs:
         with:
           python-version: '3.12'
 
+      # Debug also builds an armeabi-v7a / API 27 APK. Chaquopy only ships 32-bit
+      # ABIs for Python 3.11 and older, so that variant needs a matching interpreter.
+      - name: Set up Python 3.11
+        if: inputs.build_type == 'Debug'
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
       # Chaquopy 构建期会执行 pip install，缓存 pip 下载目录可明显加速
       - name: Cache pip
         uses: actions/cache@v4
@@ -75,13 +83,31 @@ jobs:
           echo "sign.storePassword=${{ secrets.KEY_STORE_PASSWORD }}" >> local.properties
           echo "sign.keyAlias=${{ secrets.ALIAS }}" >> local.properties
           echo "sign.keyPassword=${{ secrets.KEY_PASSWORD }}" >> local.properties
-          echo "python=$(which python)" >> local.properties
+          # Keep the default interpreter on 3.12 even after setup-python 3.11.
+          if command -v python3.12 >/dev/null 2>&1; then
+            echo "python=$(python3.12 -c 'import sys; print(sys.executable)')" >> local.properties
+          else
+            echo "python=$(which python)" >> local.properties
+          fi
 
       - name: Build APK
         run: |
           chmod +x gradlew
-          ./gradlew :app:assemble${{ inputs.build_type }}
-          ls app/build/outputs/apk/
+          mkdir -p dist
+          if [ "${{ inputs.build_type }}" = "Debug" ]; then
+            PY312=$(python3.12 -c 'import sys; print(sys.executable)')
+            PY311=$(python3.11 -c 'import sys; print(sys.executable)')
+            ./gradlew :app:assembleDebug -PabiFilter=arm64-v8a -PpythonVersion=3.12 -PbuildPython="$PY312" -PapkSuffix=-arm64
+            cp app/build/outputs/apk/debug/*-arm64.apk dist/
+            # ABI / minSdk / Python version all change; drop previous native outputs.
+            ./gradlew :app:clean
+            ./gradlew :app:assembleDebug -PabiFilter=armeabi-v7a -PminSdkOverride=27 -PpythonVersion=3.11 -PbuildPython="$PY311" -PapkSuffix=-armv7-api27
+            cp app/build/outputs/apk/debug/*-armv7-api27.apk dist/
+          else
+            ./gradlew :app:assemble${{ inputs.build_type }}
+            cp app/build/outputs/apk/release/*.apk dist/
+          fi
+          ls -R app/build/outputs/apk/ dist/
 
       - name: Get APK version info
         run: |
@@ -89,12 +115,27 @@ jobs:
           # 动态取最新 aapt，避免 build-tools 版本升级后写死路径失效
           aapt=$(ls -1 "$ANDROID_HOME"/build-tools/*/aapt | sort -V | tail -n 1)
           echo "aapt: $aapt"
-          apk_file=$(ls app/build/outputs/apk/*/*.apk | tail -n 1)
+          if [ "${{ inputs.build_type }}" = "Debug" ]; then
+            apk_file=$(ls dist/*-arm64.apk | tail -n 1)
+            apk_file_armv7=$(ls dist/*-armv7-api27.apk | tail -n 1)
+            echo "ARMV7 APK: $apk_file_armv7"
+            "$aapt" dump badging "$apk_file_armv7" | awk '/sdkVersion|native-code|package:/{print}'
+            {
+              echo "RELEASE_FILES<<EOF"
+              echo "$apk_file"
+              echo "$apk_file_armv7"
+              echo "EOF"
+            } >> $GITHUB_ENV
+          else
+            apk_file=$(ls dist/*.apk | tail -n 1)
+            echo "RELEASE_FILES=$apk_file" >> $GITHUB_ENV
+          fi
           version_code=$("$aapt" dump badging "$apk_file" | awk '/versionCode/ {print $3}' | cut -d"'" -f2)
           version_name=$("$aapt" dump badging "$apk_file" | awk '/versionName/ {print $4}' | cut -d"'" -f2)
           echo "APK_FILE=$apk_file" >> $GITHUB_ENV
           echo "VERSION_CODE=$version_code" >> $GITHUB_ENV
           echo "VERSION_NAME=$version_name" >> $GITHUB_ENV
+          "$aapt" dump badging "$apk_file" | awk '/sdkVersion|native-code|package:/{print}'
           # Debug 版也發 Release（公開下載、免登入），tag 加 -debug 避免跟正式版撞名
           if [ "${{ inputs.build_type }}" = "Debug" ]; then
             echo "TAG_NAME=${version_name}-debug" >> $GITHUB_ENV
@@ -117,7 +158,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: app-debug
-          path: app/build/outputs/apk/debug/*.apk
+          path: dist/*.apk
 
       # 用 action-gh-release 替代已归档的 actions/create-release@v1 + actions/upload-release-asset@v1
       # Debug 版也建 Release：Actions artifact 要登入 GitHub 才能下載，Release 附件公開免登入
@@ -130,4 +171,4 @@ jobs:
           body_path: changelog.txt
           draft: false
           prerelease: ${{ inputs.build_type == 'Debug' }}
-          files: ${{ env.APK_FILE }}
+          files: ${{ env.RELEASE_FILES }}

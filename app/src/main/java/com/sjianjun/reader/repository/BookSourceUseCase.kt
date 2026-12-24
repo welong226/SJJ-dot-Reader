@@ -329,7 +329,8 @@ private fun lastPathSegment(url: String): String? {
 
 private fun percentDecode(value: String): String {
     // Uri.decode 不把 '+' 当成空格
-    return java.net.URLDecoder.decode(value.replace("+", "%2B"), Charsets.UTF_8)
+    // URLDecoder.decode(String, Charset) is API 33; the charset-name overload exists on API 27.
+    return java.net.URLDecoder.decode(value.replace("+", "%2B"), Charsets.UTF_8.name())
 }
 
 

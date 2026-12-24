@@ -15,6 +15,24 @@ rootProject.file('local.properties').withInputStream { stream ->
     properties.load(stream)
 }
 
+// Dual APK knobs (defaults keep the existing arm64 / minSdk 28 / Python 3.12 local build):
+//   -PabiFilter=armeabi-v7a -PminSdkOverride=27 -PapkSuffix=-armv7-api27
+// armeabi-v7a requires Python 3.11: Chaquopy dropped 32-bit ABIs for Python 3.12+.
+def abiFilterProp = (findProperty('abiFilter') ?: 'arm64-v8a').toString()
+def minSdkOverride = findProperty('minSdkOverride')
+def apkSuffix = (findProperty('apkSuffix') ?: '').toString()
+def pythonVersionProp = (findProperty('pythonVersion')
+        ?: (abiFilterProp == 'armeabi-v7a' ? '3.11' : '3.12')).toString()
+// local.properties `python=` is the 3.12 interpreter used by the default build.
+// For 3.11 / armeabi-v7a, pass -PbuildPython=... or rely on `python3.11` on PATH.
+def buildPythonProp = (findProperty('buildPython')
+        ?: (pythonVersionProp == '3.12'
+            ? properties.getProperty('python')
+            : "python${pythonVersionProp}"))?.toString()
+// MMKV 2.x dropped armeabi-v7a. The 1.3.x LTS line still ships 32-bit libs.
+def mmkvStaticVersion = (findProperty('mmkvVersion')
+        ?: (abiFilterProp == 'armeabi-v7a' ? '1.3.17' : libs.versions.mmkvStatic.get())).toString()
+
 android {
     signingConfigs {
         debug {
@@ -34,19 +52,21 @@ android {
     compileSdk = libs.versions.androidCompileSdk.get().toInteger()
     defaultConfig {
         applicationId namespace
-        minSdk = libs.versions.androidMinSdk.get().toInteger()
+        minSdk = (minSdkOverride ?: libs.versions.androidMinSdk.get()).toString().toInteger()
         targetSdk = libs.versions.androidTargetSdk.get().toInteger()
         versionCode commitCont
         versionName "2.2.${commitCont - 1422}"
         resConfigs("zh")
         ndk {
             //noinspection ChromeOsAbiSupport
-            abiFilters 'arm64-v8a'//,'armeabi', 'arm64-v8a' // 'x86', 'x86_64'
+            abiFilters abiFilterProp
         }
         python {
 //          python.exe
-            buildPython properties.getProperty("python")
-            version "3.12"
+            if (buildPythonProp) {
+                buildPython buildPythonProp
+            }
+            version pythonVersionProp
             pip {
                 install "-r", "requirements.txt"
             }
@@ -75,7 +95,7 @@ android {
 
     android.applicationVariants.all { variant ->
         variant.outputs.all {
-            outputFileName = "${variant.buildType.name}(${variant.versionCode})-${variant.versionName}.apk"
+            outputFileName = "${variant.buildType.name}(${variant.versionCode})-${variant.versionName}${apkSuffix}.apk"
         }
     }
     buildTypes {
@@ -187,7 +207,7 @@ dependencies {
     implementation(libs.superTextView)
     implementation(libs.circleimageview)
 
-    implementation(libs.mmkvStatic)
+    implementation "com.tencent:mmkv-static:${mmkvStaticVersion}"
 
     // pCloud 同步帳密加密儲存（EncryptedSharedPreferences）
     implementation(libs.androidxSecurityCrypto)
