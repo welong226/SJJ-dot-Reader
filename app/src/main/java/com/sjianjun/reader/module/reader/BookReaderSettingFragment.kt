@@ -68,6 +68,7 @@ import kotlinx.coroutines.launch
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import sjj.alog.Log
 import sjj.novel.view.reader.page.CustomPageStyle
+import sjj.novel.view.reader.page.EinkWhiteReaderStyle
 import sjj.novel.view.reader.page.NetPageLoader
 import sjj.novel.view.reader.page.PageLoader
 import sjj.novel.view.reader.page.PageStyle
@@ -1085,7 +1086,14 @@ class BookReaderSettingFragment : BaseFragment() {
             }
 
             if (globalConfig.readerPageStyle.value != pageStyle.id) {
-                image.borderColor = R.color.dn_text_color_black_disable.color(image.context)
+                val customInfo = (pageStyle as? CustomPageStyle)?.info
+                image.borderColor = if (customInfo != null &&
+                    EinkWhiteReaderStyle.isSolidWhiteSwatch(customInfo)
+                ) {
+                    EinkWhiteReaderStyle.SWATCH_BORDER_COLOR
+                } else {
+                    R.color.dn_text_color_black_disable.color(image.context)
+                }
             } else {
                 image.borderColor = R.color.dn_color_primary.color(image.context)
             }
