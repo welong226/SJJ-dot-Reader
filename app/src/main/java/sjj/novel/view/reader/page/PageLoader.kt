@@ -91,6 +91,10 @@ abstract class PageLoader : ViewModel() {
     // 绘制小说内容的画笔
     private var mTextPaint: TextPaint? = null
 
+    // 当前阅读字体；prepare 前设置时先记下来，页面就绪后再排版重绘
+    private var mTypeface: Typeface? = null
+    private var pendingReload = false
+
     // 被遮盖的页，或者认为被取消显示的页
     private var mCancelPage: TxtPage? = null
 
@@ -173,10 +177,15 @@ abstract class PageLoader : ViewModel() {
     }
 
     fun setTypeface(typeface: Typeface?) {
-        mTipPaint!!.setTypeface(typeface)
-        mTextPaint!!.setTypeface(typeface)
-        mTitlePaint!!.setTypeface(typeface)
+        mTypeface = typeface
+        applyTypefaceToPaints()
         reloadPages()
+    }
+
+    private fun applyTypefaceToPaints() {
+        mTipPaint?.setTypeface(mTypeface)
+        mTextPaint?.setTypeface(mTypeface)
+        mTitlePaint?.setTypeface(mTypeface)
     }
 
     private fun initPaint() {
@@ -203,6 +212,7 @@ abstract class PageLoader : ViewModel() {
         mTitlePaint!!.setStyle(Paint.Style.FILL_AND_STROKE)
         mTitlePaint!!.setTypeface(Typeface.DEFAULT_BOLD)
         mTitlePaint!!.setAntiAlias(true)
+        applyTypefaceToPaints()
 
         // 绘制背景的画笔
         mSelectedPaint = Paint()
@@ -819,6 +829,8 @@ abstract class PageLoader : ViewModel() {
         mDisplayParams.width = w
         mDisplayParams.height = h
         ChapterPageCache.resetDisplay(w, h)
+        applyTypefaceToPaints()
+        pendingReload = false
         // 获取内容显示位置的大小
         // 重置 PageMode
         mPageView!!.setPageMode(mPageMode)
@@ -953,8 +965,10 @@ abstract class PageLoader : ViewModel() {
 
     fun reloadPages() {
         if (mPageView?.isPrepare != true) {
+            pendingReload = true
             return
         }
+        pendingReload = false
         ChapterPageCache.reset()
         if (isChapterListPrepare) {
             parseCurChapter()
