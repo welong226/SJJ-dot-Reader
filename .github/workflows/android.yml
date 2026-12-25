@@ -26,19 +26,11 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+          fetch-tags: true
 
       - name: Set up Gradle (caches dependencies + build/config cache)
         # v3 内置的旧版 cache 客户端已被 GitHub 缓存服务拒绝（restore 400），v4+ 才支持现行 cache service v2
         uses: gradle/actions/setup-gradle@v6
-
-      - name: Change log
-        id: changelog
-        run: |
-          sudo apt-get install jq
-          changelog=$(awk '!/##/{print} /##/{exit}' CHANGELOG.md && awk '/##/{if (found) exit; found=1} found' CHANGELOG.md | sed '1d')
-          echo "$changelog" >> changelog.txt
-          changelog=$(printf '%s' "$changelog" | jq -Rs .)
-          echo "CHANGELOG=$changelog" >> $GITHUB_ENV
 
       - name: set up JDK 17
         uses: actions/setup-java@v4
@@ -146,6 +138,86 @@ jobs:
           echo "VERSION_CODE=$version_code"
           echo "VERSION_NAME=$version_name"
           echo "TAG_NAME=$version_name"
+
+      # VERSION_NAME / TAG_NAME are required to pick the matching CHANGELOG heading.
+      # If this version is not documented yet, notes come from commits since the previous release tag.
+      - name: Change log
+        id: changelog
+        run: |
+          set -euo pipefail
+          sudo apt-get install -y jq
+
+          extract_section() {
+            local key="$1"
+            [ -n "$key" ] || return 0
+            awk -v key="$key" '
+              function trim(s) {
+                sub(/^[[:space:]]+/, "", s)
+                sub(/[[:space:]]+$/, "", s)
+                return s
+              }
+              function heading_matches(line,    h) {
+                h = line
+                sub(/^##[[:space:]]+/, "", h)
+                h = trim(h)
+                sub(/[[:space:]].*$/, "", h)
+                return (h == key || h == key "-debug")
+              }
+              /^##[[:space:]]/ {
+                if (found) exit
+                if (heading_matches($0)) found=1
+                next
+              }
+              found { print }
+            ' CHANGELOG.md
+          }
+
+          changelog=""
+          for key in "${TAG_NAME:-}" "${VERSION_NAME:-}" "${TAG_NAME%-debug}"; do
+            [ -n "$key" ] || continue
+            section=$(extract_section "$key")
+            if [ -n "$(printf '%s' "$section" | tr -d '[:space:]')" ]; then
+              changelog="$section"
+              echo "Using CHANGELOG.md section for $key"
+              break
+            fi
+          done
+
+          if [ -z "$(printf '%s' "$changelog" | tr -d '[:space:]')" ]; then
+            echo "No CHANGELOG.md heading for ${TAG_NAME:-} / ${VERSION_NAME:-}; generating from git log"
+            prev_tag=""
+            while IFS= read -r tag; do
+              [[ "$tag" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-debug)?$ ]] || continue
+              [ "$tag" = "${TAG_NAME:-}" ] && continue
+              git merge-base --is-ancestor "${tag}^{commit}" HEAD || continue
+              # Rebuild of an already-tagged commit: skip tags that still point at HEAD.
+              if [ "$(git rev-parse "${tag}^{commit}")" = "$(git rev-parse HEAD)" ]; then
+                continue
+              fi
+              prev_tag="$tag"
+              break
+            done < <(git tag --list --sort=-v:refname)
+
+            if [ -n "$prev_tag" ]; then
+              echo "Previous release tag: $prev_tag"
+              changelog=$(git log "${prev_tag}..HEAD" --no-merges --pretty=format:'- %s')
+            else
+              echo "No previous release tag; using recent non-merge commits"
+              changelog=$(git log -n 30 --no-merges --pretty=format:'- %s')
+            fi
+          fi
+
+          changelog=$(printf '%s\n' "$changelog" | sed -e '1{/^$/d;}' -e '${/^$/d;}')
+          if [ -z "$(printf '%s' "$changelog" | tr -d '[:space:]')" ]; then
+            changelog="- 本次建置沒有可列出的提交說明"
+          fi
+
+          printf '%s\n' "$changelog" > changelog.txt
+          echo "----- changelog.txt -----"
+          cat changelog.txt
+          echo "-------------------------"
+          changelog_json=$(printf '%s' "$changelog" | jq -Rs .)
+          echo "CHANGELOG=$changelog_json" >> "$GITHUB_ENV"
 
       - name: Upload to Pgyer
         if: inputs.build_type == 'Release'
